@@ -215,6 +215,20 @@ class GridExport(TechCore):
 
         self.__tech_dict = tech_dict
 
+        # Scenarios update the properties after the initialisation (as in
+        # GridSupply): reload the tariffs with the current timeframe, and add
+        # zero feed-in for technologies that got an own tariff.
+        if hasattr(self, '_tariff_timeseries'):
+            n_hours = len(self._tariff_timeseries)
+            self.init_timeseries()
+            self._reduce_tariff_timeseries(n_hours)
+            if hasattr(self, '_f_e_default'):
+                n_f = len(self._f_e_default)
+                self._f_e_tech = {
+                    tech: self._f_e_tech.get(tech, np.zeros(n_f))
+                    for tech in self._tech_tariffs
+                    }
+
     def init_timeseries(self):
 
         #Price (default tariff):
@@ -289,6 +303,10 @@ class GridExport(TechCore):
         self._f_e_tech = {tech: f_e[:n_hours] for tech, f_e in self._f_e_tech.items()}
         self._f_co2 = self._f_co2[:n_hours]
 
+        self._reduce_tariff_timeseries(n_hours)
+
+    def _reduce_tariff_timeseries(self, n_hours):
+        """Reduce the tariff and CO2 intensity timeseries to n_hours."""
         self._co2_intensity_timeseries = self._co2_intensity_timeseries[:n_hours]
         self._tariff_timeseries = self._tariff_timeseries[:n_hours]
         self._tech_tariff_timeseries = {
