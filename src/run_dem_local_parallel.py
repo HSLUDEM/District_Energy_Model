@@ -37,9 +37,9 @@ Output in <ROOT_DIR>/<RESULTS_DIR_NAME>:
                                 incl. restarts).
     run_settings.json           Settings used for the results in this folder
                                 and list of sessions. If results exist, the
-                                script stops when CONFIG_DICT has changed, so
-                                that results of different settings are not
-                                mixed.
+                                script stops when CONFIG_DICT or
+                                MASTER_DATA_SUFFIX has changed, so that
+                                results of different settings are not mixed.
 
 Usage (from the 'src' directory; on a remote Linux machine preferably within
 tmux/screen or with nohup, so that the run continues after logging out):
@@ -85,6 +85,12 @@ BFS_LIST_FILE = '../config/district_numbers_parallel.yaml'
 # directory created therein (relative paths are relative to this script):
 ROOT_DIR = '..'
 RESULTS_DIR_NAME = 'results_parallel_runs'
+
+# Suffix of the year-specific master, meta and simulation profiles files in
+# <ROOT_DIR>/data/master_data (see dem_paths.DEMPaths), e.g.
+# '_gwr2024_munic2026' reads meta_data_2016_gwr2024_munic2026.feather.
+# Default '': standard files.
+MASTER_DATA_SUFFIX = ''
 
 # Input deviating from the default input (input_files/inputs.py). The config
 # .yaml files are not used. 'district_number' and 'solver_option_Threads' are
@@ -201,6 +207,7 @@ def run_worker():
             config_files=False,
             config_dict=args['config_dict'],
             output_dir=str(output_dir),
+            master_data_suffix=args['master_data_suffix'],
             )
 
         if model.results_path != 0 and Path(model.results_path) != output_dir:
@@ -270,24 +277,21 @@ def read_bfs_list(file_path):
 
     return bfs_list
 
-def check_config_dict(config, defaults, key_path=''):
+def check_config_dict(config, scen_techs_default):
     """
     Raise an error if CONFIG_DICT contains keys that do not exist in the
-    default input (launch() would only print a warning and ignore them).
+    default input, before any worker is started. Uses the same check as
+    launch(), which accepts new keys in dicts that are empty by default
+    (e.g. the generators of 'national_generation').
     """
-    for key, value in config.items():
-        path_str = f"{key_path}['{key}']"
-        if key not in defaults:
-            raise KeyError(f"CONFIG_DICT{path_str}: unknown key. Allowed keys: {sorted(defaults)}")
-        if isinstance(value, dict):
-            if not isinstance(defaults[key], dict):
-                raise TypeError(f"CONFIG_DICT{path_str}: must not be a dict.")
-            check_config_dict(value, defaults[key], path_str)
+    from district_energy_model import dem_helper
+    dem_helper.update_scen_techs_from_config(copy.deepcopy(scen_techs_default), config)
 
 def check_and_save_settings(results_dir, root_dir, bfs_list_file, results_exist):
     """
     Save the settings to SETTINGS_FILE. Stop if the results directory
-    contains results computed with a different CONFIG_DICT.
+    contains results computed with a different CONFIG_DICT or
+    MASTER_DATA_SUFFIX.
 
     Returns
     -------
@@ -300,11 +304,20 @@ def check_and_save_settings(results_dir, root_dir, bfs_list_file, results_exist)
 
     if settings_file.is_file():
         previous = read_json(settings_file)
-        if results_exist and json.dumps(previous.get('config_dict'), sort_keys=True) != config_str:
+        changed = []
+        if json.dumps(previous.get('config_dict'), sort_keys=True) != config_str:
+            changed.append('CONFIG_DICT')
+        # Settings files of earlier versions of this script have no
+        # 'master_data_suffix'; their results were computed with the standard files (''):
+        if previous.get('master_data_suffix', '') != MASTER_DATA_SUFFIX:
+            changed.append('MASTER_DATA_SUFFIX')
+        if results_exist and changed:
+            changed_str = ' and '.join(changed)
+            verb = 'differs' if len(changed) == 1 else 'differ'
             raise RuntimeError(
-                f"CONFIG_DICT differs from the settings of the existing results in "
+                f"{changed_str} {verb} from the settings of the existing results in "
                 f"{results_dir} (see {SETTINGS_FILE}). To continue with these "
-                f"results, restore the previous CONFIG_DICT. To start with the new "
+                f"results, restore the previous {changed_str}. To start with the new "
                 f"settings, change RESULTS_DIR_NAME (or rename the existing results "
                 f"directory)."
                 )
@@ -315,6 +328,7 @@ def check_and_save_settings(results_dir, root_dir, bfs_list_file, results_exist)
 
     settings = {
         'config_dict':json.loads(config_str),
+        'master_data_suffix':MASTER_DATA_SUFFIX,
         'n_parallel_runs':N_PARALLEL_RUNS,
         'threads_per_task':THREADS_PER_TASK,
         'root_dir':str(root_dir),
@@ -473,6 +487,7 @@ def worker_args(bfs, munic_name, root_dir, results_dir):
         'root_dir':str(root_dir),
         'results_dir':str(results_dir),
         'config_dict':config_dict,
+        'master_data_suffix':MASTER_DATA_SUFFIX,
         }
 
 def start_worker(args, results_dir, env):
@@ -620,6 +635,7 @@ def main():
     print(f"  omitted / unknown BFS number:  {len(bfs_list) - n_with_results - len(todo)}")
     print(f"  to be run:                     {len(todo)}")
     print(f"Parallel runs x solver threads:  {N_PARALLEL_RUNS} x {THREADS_PER_TASK} (CPU cores: {n_cores})")
+    print(f"Master data suffix:              '{MASTER_DATA_SUFFIX}'")
     print(f"Results directory:               {results_dir}")
     print("==============================================================")
     if N_PARALLEL_RUNS * THREADS_PER_TASK > n_cores:

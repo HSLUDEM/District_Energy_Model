@@ -29,6 +29,36 @@ import numpy as np
 
 from district_energy_model import dem_calliope_cc
 from district_energy_model import dem_constants as C
+from district_energy_model.techs.dem_tech_grid_export import TECH_TARIFF_TECHS
+
+# Calliope techs whose electricity production belongs to a DEM technology
+# with own feed-in tariff (grid_export -> tech_tariffs): exact names, or name
+# prefixes ending in '_' (solar installations). The export through the exit
+# 'grid_export_<tech>' is limited to this production minus its direct export
+# (carrier_export) in each timestep. See doc/grid_export_tech_tariffs.md.
+GRID_EXPORT_TECH_MATCH = {
+    'solar_pvrooftop': 'solar_pvrooftop_installation_',
+    'solar_pvalpine': 'solar_pvalpine_installation_',
+    'wind_power': 'wind_power_unit',
+    'hydro_power': 'hydro_power',
+    'anaerobic_digestion_chp': 'anaerobic_digestion_chp',
+    'wood_gasification_chp': 'wood_gasification_chp',
+    'chp_gt': 'chp_gt_new',
+    'gas_turbine_cp': 'gas_turbine_cp_exist',
+    'steam_turbine': 'steam_turbine_exist',
+    'waste_to_energy': 'waste_to_energy_exist',
+    }
+assert set(GRID_EXPORT_TECH_MATCH) == set(TECH_TARIFF_TECHS)
+
+def matches_grid_export_tech(tech, calliope_tech):
+    """
+    True if calliope_tech belongs to the DEM technology tech (see
+    GRID_EXPORT_TECH_MATCH).
+    """
+    match = GRID_EXPORT_TECH_MATCH[tech]
+    if match.endswith('_'):
+        return calliope_tech.startswith(match)
+    return calliope_tech == match
 
 def translate_solver_options(solver, gurobi_options):
     """
@@ -177,6 +207,21 @@ class CalliopeOptimiser:
 
         if 'grid_export' in self.tech_list:
             self.tech_grid_export = tech_instances['grid_export']
+
+        # Technologies with own feed-in tariff that are part of the model
+        # (one export tech 'grid_export_<tech>' each):
+        self.grid_export_techs = []
+        if 'grid_export' in self.tech_list:
+            for tech in self.tech_grid_export.get_tech_tariff_techs():
+                if tech in self.tech_list:
+                    self.grid_export_techs.append(tech)
+                else:
+                    warnings.warn(
+                        f"grid_export.tech_tariffs.{tech}: {tech} is not "
+                        "deployed; its feed-in tariff is not used.",
+                        UserWarning,
+                        stacklevel=2,
+                        )
 
         if 'national_generation' in self.tech_list:
             self.tech_national_generation = tech_instances['national_generation']
@@ -648,6 +693,26 @@ class CalliopeOptimiser:
                                     "co2_intensity_timeseries": - grid_export_resource_co2_intensity_timeseries * self.energy_scaling_factor
                                 })
 
+        # Feed-in tariffs of technologies with own tariff (one exit each; the
+        # CO2 intensity is the same for all exits):
+        for tech in self.grid_export_techs:
+            df_grid_export_timeseries[f"tariff_timeseries_{tech}"] = -pd.Series(
+                self.tech_grid_export.get_tech_tariff_timeseries(tech),
+                index=date_index
+                ) * self.energy_scaling_factor
+
+        if len(self.grid_export_techs) > 0:
+            import_tariff = (
+                grid_supply_resource_tariff_timeseries.values
+                if 'grid_supply' in self.tech_list else None
+                )
+            for msg in self.tech_grid_export.get_tariff_warnings(
+                    self.grid_export_techs,
+                    import_tariff,
+                    storages=self.__get_storages_and_flexibilities()
+                    ):
+                warnings.warn(msg, UserWarning, stacklevel=2)
+
 
         df_heat_pump_cp_cops = {k : heat_pump_cp_cops[k].to_frame("cop") for k in heat_pump_cp_cops.keys()}
 
@@ -754,6 +819,11 @@ class CalliopeOptimiser:
             # generation (binary variables):
             self.custom_constraints = True
 
+        if len(self.grid_export_techs) > 0:
+            # Export of technologies with own feed-in tariff limited to their
+            # generation:
+            self.custom_constraints = True
+
         if self.custom_constraints:
             model.run(build_only = True)
         else:
@@ -840,6 +910,12 @@ class CalliopeOptimiser:
                     v_e_nat_pot=self.tech_national_generation.get_v_e_pot_tot(),
                     big_M_import=self.national_import_big_M,
                     energy_scaling_factor=self.energy_scaling_factor
+                    )
+
+            if len(self.grid_export_techs) > 0:
+                model = dem_calliope_cc.grid_export_tech_constraints(
+                    model=model,
+                    export_flows=self.__get_grid_export_tech_flows(model),
                     )
  
         
@@ -2091,8 +2167,20 @@ class CalliopeOptimiser:
             f_e =\
                 -opt_results['carrier_con'].loc['Grid_Connection_Node::grid_export::electricity'].values*self.energy_scaling_factor
                 
-            # Recalculate electricity mix:
-            self.tech_grid_export.update_f_e(f_e)
+            if len(self.grid_export_techs) == 0:
+                # Recalculate electricity mix:
+                self.tech_grid_export.update_f_e(f_e)
+            else:
+                # Export through the general exit (f_e) and the exits of the
+                # technologies with own feed-in tariff:
+                dict_f_e_tech = {
+                    tech: -opt_results['carrier_con'].loc[
+                        f'Grid_Connection_Node::grid_export_{tech}::electricity'
+                        ].values*self.energy_scaling_factor
+                    for tech in self.grid_export_techs
+                    }
+                self.tech_grid_export.update_f_e_exits(f_e, dict_f_e_tech)
+                self.__check_grid_export_tech_results(opt_results, dict_f_e_tech)
 
         # -------------------
         # National generation:
@@ -3127,6 +3215,20 @@ class CalliopeOptimiser:
             
             self.tech_list_grid_connection.append('grid_export')
 
+            # One exit per technology with own feed-in tariff; its export is
+            # limited to the technology's generation (custom constraint):
+            for tech in self.grid_export_techs:
+                techs_dict = self.tech_grid_export.create_techs_dict(
+                    techs_dict,
+                    colors['grid_export'],
+                    resource_tariff_timeseries = f"df=grid_export:tariff_timeseries_{tech}",
+                    resource_co2_intensity_timeseries = "df=grid_export:co2_intensity_timeseries",
+                    energy_scaling_factor = self.energy_scaling_factor,
+                    header = f'grid_export_{tech}',
+                    name = f'Grid Export {tech}'
+                    )
+                self.tech_list_grid_connection.append(f'grid_export_{tech}')
+
         if 'tes' in self.tech_list:
             techs_dict, tes_techs_label_list = self.tech_tes.create_techs_dict(
                 techs_dict,
@@ -3936,6 +4038,114 @@ class CalliopeOptimiser:
 
         return 2.0*float(np.sum(peaks))
 
+    def __get_grid_export_tech_flows(self, model):
+        """
+        Return the Calliope flows (loc::tech::carrier) of the export limit of
+        each technology with own feed-in tariff (see
+        dem_calliope_cc.grid_export_tech_constraints):
+            'exit':   carrier_con of its exit grid_export_<tech>
+            'prod':   carrier_prod of its electricity generation
+            'export': carrier_export (direct export) of its electricity
+        """
+        backend_model = model._backend_model
+        prod_ltcs = list(backend_model.loc_tech_carriers_prod)
+        export_ltcs = (
+            list(backend_model.loc_tech_carriers_export)
+            if hasattr(backend_model, 'loc_tech_carriers_export') else []
+            )
+
+        flows = {}
+        for tech in self.grid_export_techs:
+            def belongs(ltc):
+                _, calliope_tech, carrier = str(ltc).split('::')
+                return (
+                    carrier == 'electricity'
+                    and matches_grid_export_tech(tech, calliope_tech)
+                    )
+            flows[tech] = {
+                'exit': f'Grid_Connection_Node::grid_export_{tech}::electricity',
+                'prod': [ltc for ltc in prod_ltcs if belongs(ltc)],
+                'export': [ltc for ltc in export_ltcs if belongs(ltc)],
+                }
+            if len(flows[tech]['prod']) == 0:
+                warnings.warn(
+                    f"grid_export.tech_tariffs.{tech}: the optimisation model "
+                    f"contains no electricity generation of {tech}; its exit "
+                    "is not used.",
+                    UserWarning,
+                    stacklevel=2,
+                    )
+        return flows
+
+    def __get_storages_and_flexibilities(self):
+        """
+        Return the storages and flexible demands of the optimisation that can
+        shift electricity use in time (directly, or via heat pumps, power to
+        gas or hydrogen): battery, thermal, gas and hydrogen storages,
+        building inertia and EV flexibility. Used for the tariff check (1b)
+        of technologies with own feed-in tariff.
+        """
+        storages = [
+            tech for tech in
+            ['bes', 'tes', 'tes_decentralised', 'tes_sites', 'gtes', 'hes']
+            if tech in self.tech_list
+            ]
+        if self.building_inertia_flex_flag:
+            storages.append('building inertia flexibility')
+        if self.ev_flex_flag:
+            storages.append('EV flexibility')
+        return storages
+
+    def __check_grid_export_tech_results(self, opt_results, dict_f_e_tech):
+        """
+        Print a warning if a technology with own feed-in tariff exports
+        through its exit while electricity is imported from the grid in the
+        same timestep. This pays off only if its tariff is at or above the
+        import tariff (see the warning before the optimisation); with
+        national generation, it is prevented in the timesteps in which
+        national generation is available.
+
+        Parameters
+        ----------
+        opt_results : xarray
+            Results from calliope optimisation.
+        dict_f_e_tech : dict of arrays
+            Export through the exit of each technology with own tariff [kWh].
+        """
+        if 'grid_supply' not in self.tech_list:
+            return
+        m_e = (
+            opt_results['carrier_prod'].loc['Grid_Connection_Node::grid_supply::electricity'].values
+            * self.energy_scaling_factor
+            )
+        for tech, f_e in dict_f_e_tech.items():
+            overlap = np.minimum(m_e, f_e)
+            hours = overlap > C.DIFF_ACC
+            n = int(np.sum(hours))
+            if n > 0:
+                print(
+                    f"\nWARNING: {tech} exports at its own feed-in tariff "
+                    "(grid_export.tech_tariffs) while electricity is imported "
+                    f"from the grid in the same timestep: {n} timesteps, "
+                    f"{overlap[hours].sum():.1f} kWh (smaller of export and "
+                    "import, summed). Check the tariffs (see "
+                    "doc/grid_export_tech_tariffs.md)."
+                    )
+
+    def __get_grid_export_ltcs(self):
+        """
+        Return the loc::tech::carrier entries of all export techs (exits):
+        the general exit grid_export and the exits of technologies with own
+        feed-in tariff.
+        """
+        if 'grid_export' not in self.tech_list:
+            return []
+        return (
+            ['Grid_Connection_Node::grid_export::electricity']
+            + [f'Grid_Connection_Node::grid_export_{tech}::electricity'
+               for tech in self.grid_export_techs]
+            )
+
     def __get_national_export_big_M(self):
         """
         Return the upper bound of the hourly electricity export [kWh] used in
@@ -3990,8 +4200,8 @@ class CalliopeOptimiser:
             for ltc in arr['loc_tech_carriers_export'].values:
                 if str(ltc).split('::')[-1] in dem_calliope_cc.ELECTRICITY_EXPORT_CARRIERS:
                     export += arr.loc[ltc].values*self.energy_scaling_factor
-        if 'grid_export' in self.tech_list:
-            export += -opt_results['carrier_con'].loc['Grid_Connection_Node::grid_export::electricity'].values*self.energy_scaling_factor
+        for ltc in self.__get_grid_export_ltcs():
+            export += -opt_results['carrier_con'].loc[ltc].values*self.energy_scaling_factor
 
         m_e = np.zeros(n_hours)
         if 'grid_supply' in self.tech_list:
