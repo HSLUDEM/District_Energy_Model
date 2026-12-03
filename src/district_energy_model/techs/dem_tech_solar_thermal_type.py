@@ -36,8 +36,20 @@ class SolarThermalType(TechCore):
             profiles,
             capex_scaling,
             shares_occupied,
-            tech_dict
+            tech_dict,
+            existing_installation_group = 1,
+            excluded_fallback_groups = ()
             ):
+        """
+        existing_installation_group : int
+            Installation (roof group) that receives the existing solar thermal
+            production in simulations (compute_v_h_const_share); for rooftop
+            solar thermal dem.py passes
+            dem_solar_preprocessing_switzerland.EXISTING_SOLARTHERMAL_GROUP.
+        excluded_fallback_groups : iterable of int
+            Groups not used as fallback if existing_installation_group has no
+            potential (rooftop: the existing PV group, whose roofs are occupied).
+        """
                 
         # Initialize properties:
 
@@ -49,6 +61,9 @@ class SolarThermalType(TechCore):
         self._capex_scaling = capex_scaling
         self._shares_occupied = shares_occupied
         self._installations = []
+
+        self._existing_installation = self._select_existing_installation(
+            existing_installation_group, excluded_fallback_groups)
 
         self.output_carrier = output_carrier
         
@@ -66,9 +81,58 @@ class SolarThermalType(TechCore):
         # Annual values:
         self._v_h_yr = ...
     
+    def _select_existing_installation(self, existing_installation_group, excluded_fallback_groups):
+        """
+        Returns the index of the installation (roof group) that receives the
+        existing solar thermal production.
+
+        Default: existing_installation_group (single profile: installation 0).
+        Fallback if that group has no potential (annual profile sum 0, e.g. the
+        group does not occur in a custom district): the group with the largest
+        annual potential, excluding excluded_fallback_groups (existing PV). Without
+        any such potential the default group is kept: its share_occupied is then
+        0 (as before for group 1 without potential), the existing production
+        still enters v_h via the demand profile, but there is no roof for it.
+        """
+        n = len(self._profiles)
+        default = existing_installation_group if existing_installation_group < n else 0
+
+        potentials = [float(np.sum(profile)) for profile in self._profiles]
+
+        if potentials[default] > 0:
+            return default
+
+        candidates = [i for i in range(n)
+                      if i not in excluded_fallback_groups and potentials[i] > 0]
+        if len(candidates) == 0:
+            return default
+
+        # Largest potential first; ties: lowest group number
+        fallback = max(candidates, key = lambda i: (potentials[i], -i))
+        print(
+            f"{self._techkey}: roof group {default} for existing solar thermal "
+            f"has no potential; existing solar thermal is assigned to group {fallback} "
+            f"(largest potential)."
+            )
+        return fallback
+
+    def _get_order_of_profiles(self):
+        """
+        Order in which kW_th_max and the replacement power are distributed to
+        the installations: first the installation with the existing solar
+        thermal, then the others in the order 1, 2, ..., n-1, 0.
+        """
+        n = len(self._profiles)
+        order = [((i+1) % n) for i in range(n)]
+        order.remove(self._existing_installation)
+        return [self._existing_installation] + order
+
+    def get_existing_installation(self):
+        return self._existing_installation
+
     def initialize_installation_instances(self):
 
-        order_of_profiles = [((i+1) % len(self._profiles)) for i in range(len(self._profiles))]
+        order_of_profiles = self._get_order_of_profiles()
 
         p_remaining = copy.deepcopy(self._p_max)
 
@@ -167,7 +231,7 @@ class SolarThermalType(TechCore):
     
     def set_power_up_for_replacement(self, power_up_for_replacement):
 
-        order_of_profiles = [((i+1) % len(self._profiles)) for i in range(len(self._profiles))]
+        order_of_profiles = self._get_order_of_profiles()
 
         p_remaining = copy.deepcopy(power_up_for_replacement)
 
@@ -220,12 +284,9 @@ class SolarThermalType(TechCore):
 
     def compute_v_h_const_share(self, src_h_yr, d_h_profile):
         
-        installation_to_put_rooftop_thermal = 0
-
-        if self.get_num_installations()>1:
-            installation_to_put_rooftop_thermal = 1
-        else:
-            installation_to_put_rooftop_thermal = 0
+        # Existing solar thermal goes to one installation (roof group), see
+        # _select_existing_installation:
+        installation_to_put_rooftop_thermal = self._existing_installation
 
         for i in range(len(self._installations)):
             if i == installation_to_put_rooftop_thermal:

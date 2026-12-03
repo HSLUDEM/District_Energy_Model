@@ -496,8 +496,10 @@ class DistrictEnergyModel:
             "heat_hp",
             solarthermal_rooftop_profiles,
             solarthermal_rooftop_capex_numbers,
-            solarthermal_rooftop_share_occupied, 
-            tech_dict = scen_techs['solarthermal_rooftop'])
+            solarthermal_rooftop_share_occupied,
+            tech_dict = scen_techs['solarthermal_rooftop'],
+            existing_installation_group = dem_solar_preprocessing_switzerland.EXISTING_SOLARTHERMAL_GROUP,
+            excluded_fallback_groups = [dem_solar_preprocessing_switzerland.EXISTING_EPPS_GROUP])
         self.tech_instances['solarthermal_rooftop'] = self.tech_solarthermal_rooftop
         
         self.tech_solarthermal_rooftop.compute_v_h()

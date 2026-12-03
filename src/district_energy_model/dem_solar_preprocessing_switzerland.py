@@ -29,6 +29,14 @@ GROUPING_PREFIX = "per_group_combined_grouping" # column prefix in roof_data_per
 
 EXISTING_EPPS_GROUP = 0 #Which of the groups is the group for existing solar installations?
 
+# Roof group that receives the existing rooftop solar thermal installations in
+# simulations (group 7 = high irradiation, small roof faces; see group numbering
+# above). The roof data contain no information on where existing solar thermal
+# collectors are; small, well-irradiated roof faces are the typical location.
+# If this group has no potential in a district, SolarThermalType falls back to
+# the group with the largest potential (see SolarThermalType).
+EXISTING_SOLARTHERMAL_GROUP = 7
+
 #THESE PARAMETERS MUST BE THE SAME AS IN existing_pv_electricity_production_plants.py
 EFFICIENCY_TO_USE = 0.18
 BASE_IRRADIANCE = 1000.0
