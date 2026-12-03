@@ -1014,3 +1014,141 @@ def test_local_wood_budget_exceeded_constant_local_share(run_dem):
     share = pot.sum() / u_wd.sum()
     assert s_wd == pytest.approx(u_wd * share, rel=1e-9)
     assert rem == pytest.approx(np.zeros_like(rem), abs=1e-6)
+
+
+# Rooftop PV roof data with 10 roof groups (column prefix per_group_combined_grouping):
+# group 0 = existing installations, groups 1-9 = 3 irradiation classes x 3 roof sizes.
+# Not every municipality has every group (Allschwil 2762 has no group 3).
+ROOF_DIR = ROOT / 'data/tech_solar_pv/roof_data_per_com'
+CONST_TARIFF = {'grid_supply': {'tariff_mode': 'const'}}
+
+
+def _roof_paths():
+    import types
+    return types.SimpleNamespace(
+        pv_roof_dir=str(ROOF_DIR),
+        pv_epps_unassigned_path=str(ROOT / 'data/tech_solar_pv/solar_epps_not_assigned_to_roofs_powers.feather'))
+
+
+def _roof_groups_in_data(com_nr):
+    from district_energy_model import dem_solar_preprocessing_switzerland as sp
+    cols = pd.read_feather(ROOF_DIR / f'{com_nr}_pv_profiles_dach.feather').columns
+    return [g for g in range(sp.NUM_GROUPS) if f'{sp.GROUPING_PREFIX}_group_{g}_sumprofile' in cols]
+
+
+@requires_data
+def test_rooftop_pv_has_ten_roof_groups(run_dem):
+    from district_energy_model import dem_solar_preprocessing_switzerland as sp
+    assert sp.NUM_GROUPS == 10
+    present = _roof_groups_in_data(2762)
+    assert present == [0, 1, 2, 4, 5, 6, 7, 8, 9]  # group 3 missing in Allschwil
+    model = run_dem(CONST_TARIFF)
+    pv = model.tech_instances['solar_pvrooftop']
+    assert len(pv._installations) == 10
+    assert len(model.tech_instances['solarthermal_rooftop']._installations) == 10
+    for g, inst in enumerate(pv._installations):
+        assert (inst.get_resource().max() > 0) == (g in present), g
+    df = model.hourly_results()
+    assert np.isfinite(df.select_dtypes('number').to_numpy()).all()
+    assert df['v_e_pvrooftop_pot'].sum() > df['v_e_pvrooftop'].sum() > 0
+
+
+@requires_data
+@pytest.mark.parametrize('com_nr', [2762, 1211, 2549])  # missing groups: 3 / 3, 6, 9 / 0, 3
+def test_missing_roof_group_has_no_potential(com_nr):
+    from district_energy_model import dem_solar_preprocessing_switzerland as sp
+    present = _roof_groups_in_data(com_nr)
+    assert len(present) < sp.NUM_GROUPS
+    res = sp.obtain_com_roof_profile(com_nr, 0.2, _roof_paths())
+    for g in range(sp.NUM_GROUPS):
+        profile, capex_factor = res[g]
+        assert np.isfinite(profile).all() and np.isfinite(capex_factor)
+        if g not in present:
+            assert np.max(profile) == 0 and capex_factor == 100.0
+
+
+@requires_data
+def test_custom_district_with_missing_roof_group():
+    # A municipality without group 3 (2762) in a custom district used to raise
+    # KeyError: 'per_group_..._group_3_sumprofile'.
+    from district_energy_model import dem_solar_preprocessing_switzerland as sp
+    paths, eta = _roof_paths(), 0.23 * 0.95
+    b2762 = pd.read_feather(ROOF_DIR / '2762_building_pv_dach.feather')
+    b351 = pd.read_feather(ROOF_DIR / '351_building_pv_dach.feather')
+    egids = list(b2762.index[:200]) + list(b351.index[:200])
+    res = sp.obtain_custom_district_roof_profile([2762, 351], egids, eta, paths)
+    assert sorted(res) == list(range(sp.NUM_GROUPS))
+    for g in range(sp.NUM_GROUPS):
+        assert np.isfinite(np.asarray(res[g][0])).all() and np.isfinite(res[g][1])
+    # group 3 comes from 351 only:
+    only351 = sp.obtain_custom_district_roof_profile([351], egids, eta, paths)
+    assert np.asarray(res[3][0]) == pytest.approx(np.asarray(only351[3][0]))
+
+    # Custom district of all buildings of 2762 reproduces the municipality's
+    # profiles of groups 1-9 (group 0 differs: the municipality adds the PV
+    # installations not assigned to roofs); also via the manual-district files.
+    com = sp.obtain_com_roof_profile(2762, eta, paths)
+    cd = sp.obtain_custom_district_roof_profile([2762], list(b2762.index), eta, paths)
+    manual = sp.obtain_custom_district_roof_profile(
+        ['MANUAL'], list(b2762.index), eta, paths,
+        manual_district_df_solar_rooftop_profiles_path=str(ROOF_DIR / '2762_pv_profiles_dach.feather'),
+        manual_district_df_solar_rooftop_building_data_path=str(ROOF_DIR / '2762_building_pv_dach.feather'))
+    for g in range(1, sp.NUM_GROUPS):
+        assert np.sum(cd[g][0]) == pytest.approx(np.sum(com[g][0]), rel=5e-3, abs=1e-6), g
+        assert np.asarray(manual[g][0]) == pytest.approx(np.asarray(cd[g][0])), g
+    assert np.max(cd[3][0]) == 0 and cd[3][1] == 100.0
+
+
+@requires_data
+def test_custom_district_with_missing_roof_group_runs(run_dem):
+    model = run_dem(CONST_TARIFF | {'meta_data': {'custom_district': {
+        'implemented': True, 'EGID_List': _egids(2762) + _egids(351)[:300],
+        'custom_district_name': 'roof_groups'}}}, days=1)
+    assert len(model.tech_instances['solar_pvrooftop']._installations) == 10
+    df = model.hourly_results()
+    assert np.isfinite(df.select_dtypes('number').to_numpy()).all()
+    assert df['v_e_pvrooftop_pot'].sum() > 0
+
+
+@requires_data
+def test_solarthermal_share_without_roof_potential(run_dem):
+    # Group 3 (missing in 2762) has no potential: share_occupied was 0/0 = NaN.
+    import warnings
+    with warnings.catch_warnings():
+        warnings.filterwarnings('error', category=RuntimeWarning, module=r'.*dem_tech_solar')
+        model = run_dem(CONST_TARIFF)
+    shares = [i._share_occupied for i in model.tech_instances['solarthermal_rooftop']._installations]
+    assert np.isfinite(shares).all()
+    assert shares[3] == 0.0
+    assert model.annual_results()['v_h_solarthermalrooftop_yr'] > 0
+
+
+@requires_data
+def test_rooftop_capex_and_maintenance_per_roof_group(run_dem):
+    from district_energy_model.input_files import inputs as inp
+    capex = inp.scen_techs['solar_pvrooftop']['base_capex']
+    maint = inp.scen_techs['solar_pvrooftop']['base_maintenance_cost']
+    assert len(capex) == 9 and len(maint) == 10  # groups 1-9 / 0-9
+    pv = run_dem(CONST_TARIFF).tech_instances['solar_pvrooftop']  # 2762: group 3 missing
+    assert pv._installations[0]._capex == 0  # existing installations
+    for g in range(1, 10):
+        assert pv._installations[g]._capex == pytest.approx(capex[g - 1] * pv._capex_scaling[g]), g
+    for g in range(10):
+        assert pv._installations[g]._maintenance_cost == pytest.approx(maint[g] * pv._capex_scaling[g]), g
+
+
+@requires_data
+@pytest.mark.parametrize('param, value', [('base_capex', [2000.0] * 10),
+                                          ('base_maintenance_cost', [37.0] * 9)])
+def test_rooftop_cost_list_of_wrong_length_raises(run_dem, param, value):
+    with pytest.raises(ValueError, match=param):
+        run_dem(CONST_TARIFF | {'solar_pvrooftop': {param: value}}, days=1)
+
+
+@requires_data
+def test_pv_integration_factors_for_all_roof_groups(run_dem):
+    from district_energy_model.input_files import inputs as inp
+    assert len(inp.scen_techs['pv_integration']['potential_integration_factor']['solar_pvrooftop']) == 10
+    base = run_dem(CONST_TARIFF).annual_results()
+    integ = run_dem(CONST_TARIFF | {'scenarios': {'pv_integration': True}}).annual_results()
+    assert integ['v_e_pvrooftop_yr'] >= base['v_e_pvrooftop_yr']
