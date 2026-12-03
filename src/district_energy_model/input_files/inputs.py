@@ -241,16 +241,20 @@ scen_techs = {
         'kWp_max':'inf', 
         'eta_overall': 0.23*0.95,
         'lifetime':25,
-        'base_capex':2079, #capex per installed kWp power. This is not the same as the peak of the solar PV production; Source: Photovoltaikmarkt:Lionel Bloch, Planair SA Yannick Sauter, Planair SA Florent Jacqmin, Planair SA Preisbeobachtungsstudie 2024 https://pubdb.bfe.admin.ch/de/publication/download/12228capex per installed kWp power. This is not the same as the peak of the solar PV production. Source: Photovoltaikmarkt: Preisbeobachtungsstudie 2024 Lionel Bloch, Planair SA Yannick Sauter, Planair SA Florent Jacqmin, Planair SA Preisbeobachtungsstudie 2024 https://pubdb.bfe.admin.ch/de/publication/download/12227
+        'base_capex':[2928,1635,1167,2928,1635,1167,2928,1635,1167], #capex per installed kWp power. This is not the same as the peak of the solar PV production; Source: Photovoltaikmarkt:Lionel Bloch, Planair SA Yannick Sauter, Planair SA Florent Jacqmin, Planair SA Preisbeobachtungsstudie 2024 https://pubdb.bfe.admin.ch/de/publication/download/12228capex per installed kWp power. This is not the same as the peak of the solar PV production. Source: Photovoltaikmarkt: Preisbeobachtungsstudie 2024 Lionel Bloch, Planair SA Yannick Sauter, Planair SA Florent Jacqmin, Planair SA Preisbeobachtungsstudie 2024 https://pubdb.bfe.admin.ch/de/publication/download/12227
         # base_capex: one number for all groups, or a list with one value per
-        # group that has a cost, i.e. all groups except the existing group 0
-        # (currently 3 values for groups 1, 2, 3), e.g. [2079, 1800, 2500].
+        # group that has a cost, i.e. all groups except the existing group 0.
+        # There are NUM_GROUPS = 10 roof groups (dem_solar_preprocessing_switzerland.py):
+        # group 0 = existing installations; groups 1-9 = 3 irradiation classes
+        # (1-3 low, 4-6 medium, 7-9 high) x 3 roof-face sizes (small, medium,
+        # large). The list therefore has 9 values for groups 1-9, in the order
+        # small/medium/large for low, then medium, then high irradiation.
         # [CHF/kWp installed]
-        'base_maintenance_cost': 37.0, # [CHF/kWp/year]
+        'base_maintenance_cost': [37.0]*10, # [CHF/kWp/year]
         # base_maintenance_cost: one number for all groups, or a list with one
-        # value per group including the existing group 0 (currently 4 values
-        # for groups 0, 1, 2, 3), e.g. [37.0, 35.0, 37.0, 40.0].
-        # The number of groups is NUM_GROUPS in dem_solar_preprocessing_switzerland.py.
+        # value per group including the existing group 0, i.e. NUM_GROUPS = 10
+        # values for groups 0-9 (same group order as above).
+        # Groups missing in a municipality keep their position (zero potential).
         'interest_rate':interest_rate,
         'export_subsidy': 0 if force_asynchronous_storage else no_force_asynchronous_storage_export_subsidy,
         'only_use_installed':False,
@@ -968,7 +972,8 @@ scen_techs = {
             'solar_pvrooftop'
             ],
         'potential_integration_factor' : {
-            'solar_pvrooftop': [pvpf/100, pvpf/100, pvpf/100, pvpf/100]
+            # one factor per rooftop roof group (NUM_GROUPS = 10, groups 0-9):
+            'solar_pvrooftop': [pvpf/100]*10
             }, 
     },
 

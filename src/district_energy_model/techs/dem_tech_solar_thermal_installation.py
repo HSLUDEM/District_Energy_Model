@@ -166,7 +166,12 @@ class SolarThermalInstallation(TechCore):
 
         # print("comparison", src_h_yr, ' / ', self._max_profile_yr_tot)
 
-        self._share_occupied = src_h_yr / self._max_profile_yr_tot
+        if self._max_profile_yr_tot > 0:
+            self._share_occupied = src_h_yr / self._max_profile_yr_tot
+        else:
+            # Roof group without potential (e.g. group not present in the
+            # municipality): nothing can be occupied (avoids 0/0 -> NaN).
+            self._share_occupied = 0.0
 
         tmp_df = pd.DataFrame({'d_h_profile':d_h_profile})        
     
