@@ -1152,3 +1152,83 @@ def test_pv_integration_factors_for_all_roof_groups(run_dem):
     base = run_dem(CONST_TARIFF).annual_results()
     integ = run_dem(CONST_TARIFF | {'scenarios': {'pv_integration': True}}).annual_results()
     assert integ['v_e_pvrooftop_yr'] >= base['v_e_pvrooftop_yr']
+
+
+@requires_data
+def test_existing_solarthermal_in_high_irradiation_small_roof_group(run_dem):
+    # Existing rooftop solar thermal goes to roof group 7 (high irradiation,
+    # small roof faces) instead of group 1 (low irradiation, small).
+    from district_energy_model import dem_solar_preprocessing_switzerland as sp
+    assert sp.EXISTING_SOLARTHERMAL_GROUP == 7
+    st = run_dem(CONST_TARIFF).tech_instances['solarthermal_rooftop']
+    assert st.get_existing_installation() == 7
+    shares = [i._share_occupied for i in st._installations]
+    assert 0 < shares[7] <= 1
+    assert all(s == 0 for g, s in enumerate(shares) if g != 7)
+    v_h = [np.sum(i.get_v_h()) for i in st._installations]
+    assert v_h[7] > 0 and all(v == 0 for g, v in enumerate(v_h) if g != 7)
+
+
+def _zero_roof_groups(monkeypatch, groups):
+    from district_energy_model import dem_solar_preprocessing_switzerland as sp
+    orig = sp.obtain_com_roof_profile
+
+    def patched(*args, **kwargs):
+        res = orig(*args, **kwargs)
+        for g in groups:
+            res[g] = (0 * np.asarray(res[g][0]), 100.0)
+        return res
+    monkeypatch.setattr(sp, 'obtain_com_roof_profile', patched)
+
+
+@requires_data
+def test_existing_solarthermal_fallback_without_group_potential(run_dem, monkeypatch):
+    # Group 7 without potential (e.g. custom districts): existing solar thermal
+    # goes to the group with the largest potential (not the existing PV group 0).
+    base = run_dem(CONST_TARIFF)
+    _zero_roof_groups(monkeypatch, [7])
+    import warnings
+    with warnings.catch_warnings():
+        warnings.filterwarnings('error', category=RuntimeWarning, module=r'.*dem_tech_solar')
+        model = run_dem(CONST_TARIFF)
+    st = model.tech_instances['solarthermal_rooftop']
+    pot = [i._max_profile_yr_tot for i in st._installations]
+    assert pot[7] == 0
+    expected = max(range(1, 10), key=lambda g: pot[g])
+    assert st.get_existing_installation() == expected != 7
+    shares = [i._share_occupied for i in st._installations]
+    assert np.isfinite(shares).all() and 0 < shares[expected] <= 1
+    assert all(s == 0 for g, s in enumerate(shares) if g != expected)
+    assert model.annual_results()['v_h_solarthermalrooftop_yr'] == pytest.approx(
+        base.annual_results()['v_h_solarthermalrooftop_yr'], rel=1e-9)
+    assert np.isfinite(model.hourly_results().select_dtypes('number').to_numpy()).all()
+
+
+@requires_data
+def test_existing_solarthermal_without_any_roof_potential(run_dem, monkeypatch):
+    # No potential in groups 1-9: kept in group 7 with share 0 (no NaN); the
+    # existing production still counts in the heat balance.
+    _zero_roof_groups(monkeypatch, range(1, 10))
+    model = run_dem(CONST_TARIFF)
+    st = model.tech_instances['solarthermal_rooftop']
+    assert st.get_existing_installation() == 7
+    assert [i._share_occupied for i in st._installations] == [0.0] * 10
+    assert model.annual_results()['v_h_solarthermalrooftop_yr'] > 0
+    assert np.isfinite(model.hourly_results().select_dtypes('number').to_numpy()).all()
+
+
+@requires_data
+def test_existing_solarthermal_fallback_in_custom_district_without_group_7(run_dem):
+    # Custom district of the Allschwil buildings without roofs of group 7.
+    b = pd.read_feather(ROOF_DIR / '2762_building_pv_dach.feather')
+    egids = [int(e) for e in b.index[b['per_group_combined_grouping_group_7_energysum'] == 0]]
+    model = run_dem(CONST_TARIFF | {'meta_data': {'custom_district': {
+        'implemented': True, 'EGID_List': egids, 'custom_district_name': 'no_group_7'}}}, days=1)
+    st = model.tech_instances['solarthermal_rooftop']
+    pot = [i._max_profile_yr_tot for i in st._installations]
+    assert pot[7] == 0
+    g = st.get_existing_installation()
+    assert g == max(range(1, 10), key=lambda k: pot[k])
+    shares = [i._share_occupied for i in st._installations]
+    assert 0 < shares[g] <= 1 and sum(shares) == shares[g]
+    assert np.isfinite(model.hourly_results().select_dtypes('number').to_numpy()).all()
