@@ -346,10 +346,24 @@ scen_techs = {
         'tariff_timeseries_filepath': '',
         'co2_intensity_timeseries_filepath': '',
 
-        'constant_tariff_CHFpkWh':grid_feed_in_tariff_CHFpkWh, #0.29, # [CHF/kWh] electricity feed-in tariff
-        'constant_co2_intensity':0.0,
+        'constant_tariff_CHFpkWh':grid_feed_in_tariff_CHFpkWh, #0.29, # [CHF/kWh] electricity feed-in tariff (default tariff: all export without own tariff, e.g. batteries)
+        'constant_co2_intensity':0.0, # [kgCO2/kWh] CO2 credit of exported electricity (all exports)
         'lifetime':25,
-        'interest_rate':interest_rate
+        'interest_rate':interest_rate,
+        'tech_tariffs':{
+            # Own feed-in tariff of single technologies (optimisation only;
+            # empty by default: all export at the default tariff). The export
+            # at the own tariff is limited to the technology's generation in
+            # each hour. See doc/grid_export_tech_tariffs.md. Technologies:
+            # solar_pvrooftop, solar_pvalpine, wind_power, hydro_power,
+            # anaerobic_digestion_chp, wood_gasification_chp, chp_gt,
+            # gas_turbine_cp, steam_turbine, waste_to_energy. E.g.:
+            # 'solar_pvrooftop':{
+            #     'tariff_mode':'const', # 'const' (default) or 'file'
+            #     'constant_tariff_CHFpkWh':0.08, # [CHF/kWh]
+            #     'tariff_timeseries_filepath':'', # .feather or .npy (tariff_mode 'file')
+            #     },
+            },
         },
               
     'tes':{ # tes (thermal energy storage) (large scale, connected to District Heating Network)

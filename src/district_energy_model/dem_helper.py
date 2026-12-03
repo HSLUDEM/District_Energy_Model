@@ -2325,6 +2325,9 @@ def check_grid_inputs(scen_techs):
     - grid_export.kW_max is not used: the capacity of the grid connection is
       grid_supply.kW_max and limits import and export. A warning is printed
       if grid_export.kW_max is set (other than None or 'inf').
+    - grid_export.tech_tariffs (own feed-in tariffs of technologies) is only
+      used in optimisations. A warning is printed if it is set in a
+      simulation. Its entries are checked by the GridExport technology.
 
     Parameters
     ----------
@@ -2350,6 +2353,16 @@ def check_grid_inputs(scen_techs):
             f"grid_export.kW_max ({kW_max_export}) is not used. The grid "
             "connection capacity is set by grid_supply.kW_max and limits "
             "import and export.",
+            UserWarning,
+            stacklevel=2,
+            )
+
+    tech_tariffs = scen_techs['grid_export'].get('tech_tariffs') or {}
+    if len(tech_tariffs) > 0 and not scen_techs['optimisation']['enabled']:
+        warnings.warn(
+            "grid_export.tech_tariffs is only used in optimisations. In "
+            "simulations, exported electricity is not remunerated (see "
+            "doc/grid_export_tech_tariffs.md).",
             UserWarning,
             stacklevel=2,
             )
