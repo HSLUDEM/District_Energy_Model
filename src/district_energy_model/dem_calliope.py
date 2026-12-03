@@ -27,8 +27,6 @@ import warnings
 import pandas as pd
 import numpy as np
 
-import warnings
-
 from district_energy_model import dem_calliope_cc
 from district_energy_model import dem_constants as C
 from district_energy_model.techs.dem_tech_grid_export import TECH_TARIFF_TECHS
