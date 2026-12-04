@@ -134,6 +134,30 @@ class HeatPumpCP(HeatPumpCore):
         self._cop = self._cop[:n_hours]
         self._temperature_based_cop = init_vals.copy()
 
+    def recompute_cop_for_heat_profile(self, d_h_profile):
+        """
+        Recompute the COP timeseries for a new heat demand profile (e.g. after
+        the demand-side scenario has recomputed the heat demand). Only the
+        cop_mode 'from_file_adjusted_to_spf' depends on the heat demand
+        profile; in all other modes the COP is left unchanged. The length of
+        the existing COP timeseries is kept.
+
+        Returns True if the COP was recomputed.
+        """
+        if self._cop_mode != 'from_file_adjusted_to_spf':
+            return False
+        n_hours = len(self._cop)
+        self.compute_cop_timeseries(np.asarray(d_h_profile, dtype=float))
+        self._cop = self._cop[:n_hours]
+        return True
+
+    def get_installed_cap(self):
+        # With force_cap_max, the optimiser builds kW_th_max (energy_cap_equals), even if it is not fully used
+        # (get_output() is the heat output v_h in kW_th, same unit as kW_th_max):
+        if self._force_cap_max and self._v_h_max != 'inf':
+            return max(self.get_output().max(), self._v_h_max)
+        return self.get_output().max()
+
     def reduce_timeframe(self, n_days):
         """
         Reduce the hourly timeseries to the first n days.

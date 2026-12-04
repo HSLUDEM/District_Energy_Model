@@ -201,6 +201,10 @@ class EnergyDemand:
         
         # Other:
         self._d_h_profile = [] # [-] Hourly normed (normed to 1) heat demand profile
+        # Retain an independent full-year building-heating reference. Hourly
+        # storage operation and reduce_timeframe must never overwrite it.
+        self._annual_heating_profile = None
+        self._annual_heat_sources = {}
         
         # Read temperature profiles:
         weather_data_dir = self.paths.weather_data_delta_method_dir
@@ -479,11 +483,6 @@ class EnergyDemand:
         d_e_h_yr = sum(d_e_h)
         
         
-        # The independent tank heater is not included in building EH input.
-        # HP tank charging is already in u_e_hp, so only direct input is added.
-        if 'tes_decentralised' in tech_instances:
-            d_e_h += np.array(tech_instances['tes_decentralised'].get_u_e_direct())
-            d_e_h_yr = d_e_h.sum()
         self._d_e_h = d_e_h
         self._d_e_h_yr = d_e_h_yr
         
@@ -1061,8 +1060,6 @@ class EnergyDemand:
             df_meta,
             weather_year,
             hist_data_year,
-            rcp_scenario,
-            ts_type,
             yearly_heat_demand_col='space_heating_demand_estimation_kWh',
             new_header = 'd_h_s_yr_future',
             writeToMeta = True,
@@ -1078,8 +1075,6 @@ class EnergyDemand:
                     com_nr = self.com_nr,
                     weather_year=weather_year,
                     hist_data_year=hist_data_year,
-                    rcp_scenario=rcp_scenario,
-                    ts_type=ts_type,
                     )
                 
             # Create additional column for future heat demand:
@@ -1106,8 +1101,6 @@ class EnergyDemand:
                         com_nr = com_nr,
                         weather_year=weather_year,
                         hist_data_year=hist_data_year,
-                        rcp_scenario=rcp_scenario,
-                        ts_type=ts_type,
                         )
                 
                 if distinguishByConstructionYear:
@@ -1305,7 +1298,7 @@ class EnergyDemand:
         #Both are applied to the peak output after all scenarios, the rest of the peak is new capacity.
         #See TechCore.set_replacement_rates().
 
-        if heat_generator_renovation:
+        if heat_generator_renovation or total_renovation_activated:
             
             df_com_yr['heat_generator_replacement_flag'] = 0.0
 
@@ -1317,31 +1310,35 @@ class EnergyDemand:
                 'v_h_ob': scen_techs['oil_boiler']['lifetime'],
                 'v_h_wb': scen_techs['wood_boiler']['lifetime'],
                 'v_h_solar': scen_techs['solarthermal_rooftop']['lifetime'],
-                'v_h_other': 1.0,
+                'v_h_other': scen_techs['other']['lifetime'],
             }
 
-            build_year_plus_lifetime = df_com_yr['GBAUJ'] + df_com_yr['Heating_System'].map(heat_generator_lifetimes)
+            # Without heat generator renovation no heat generator reaches its end of life (replacement
+            # flag 0): with total renovation, the old heat generators of the renovated part are removed,
+            # the rest is existing (A13).
+            if heat_generator_renovation:
+                build_year_plus_lifetime = df_com_yr['GBAUJ'] + df_com_yr['Heating_System'].map(heat_generator_lifetimes)
 
 
-            lifetimes = df_com_yr['Heating_System'].map(heat_generator_lifetimes)
+                lifetimes = df_com_yr['Heating_System'].map(heat_generator_lifetimes)
 
-            recently_built = (data_year <= build_year_plus_lifetime)
+                recently_built = (data_year <= build_year_plus_lifetime)
 
-            df_com_yr.loc[recently_built, 'heat_generator_replacement_flag'] = (year > build_year_plus_lifetime).astype(float) - df_com_yr.loc[recently_built, 'total_renovation_flag']
+                df_com_yr.loc[recently_built, 'heat_generator_replacement_flag'] = (year > build_year_plus_lifetime).astype(float) - df_com_yr.loc[recently_built, 'total_renovation_flag']
 
             
 
-            yeardelta = 0.0
-            if year-data_year>0:
-                yeardelta = year-data_year
-            fraction_up_for_renovation = (yeardelta)*1.0/lifetimes
-            fraction_up_for_renovation[fraction_up_for_renovation > 1.0] = 1.0
-            fraction_up_for_renovation = fraction_up_for_renovation.fillna(1.0) #heating systems without lifetime
-            fraction_up_for_renovation = fraction_up_for_renovation - df_com_yr['total_renovation_flag']
+                yeardelta = 0.0
+                if year-data_year>0:
+                    yeardelta = year-data_year
+                fraction_up_for_renovation = (yeardelta)*1.0/lifetimes
+                fraction_up_for_renovation[fraction_up_for_renovation > 1.0] = 1.0
+                fraction_up_for_renovation = fraction_up_for_renovation.fillna(1.0) #heating systems without lifetime
+                fraction_up_for_renovation = fraction_up_for_renovation - df_com_yr['total_renovation_flag']
             
-            df_com_yr.loc[~recently_built, 'heat_generator_replacement_flag'] = fraction_up_for_renovation
+                df_com_yr.loc[~recently_built, 'heat_generator_replacement_flag'] = fraction_up_for_renovation
 
-            df_com_yr.loc[df_com_yr['heat_generator_replacement_flag'] < 0.0, 'heat_generator_replacement_flag'] = 0.0
+                df_com_yr.loc[df_com_yr['heat_generator_replacement_flag'] < 0.0, 'heat_generator_replacement_flag'] = 0.0
 
             heat_generators_total_power_up_for_renovation = {}
             heat_generators_total_power_existing = {}
@@ -1382,80 +1379,11 @@ class EnergyDemand:
         return df_meta
 
 
-    # def __get_d_h_s_scaling_factors(
-    #         self,
-    #         com_nr,
-    #         weather_year,
-    #         rcp_scenario='RCP26',
-    #         ts_type='tas_median'
-    #         ):
-    #     """
-    #     Obtain scaling factor for future space heating demand.
-    #     Based on heating degree days (HDD).
-
-    #     Parameters
-    #     ----------
-    #     year : TYPE
-    #         DESCRIPTION.
-
-    #     Returns
-    #     -------
-    #     None.
-
-    #     """
-        
-    #     valid_years = {2016,2017,2018,2019,2020,2021,2022,2023,2030,2040,2050}
-    #     if weather_year in valid_years:
-    #         pass
-    #     else:
-    #         msg = (
-    #             f"Value for selected year ({weather_year}) is invalid. "
-    #             "Options are 2023, 2030, 2040, or 2050.")
-    #         raise ValueError(msg)
-        
-    #     # Scaling factor for future demand:
-    #     hdd_munic_file_current = self.paths.master_data_dir + 'HDD_and_HDH_profiles/HDD_Municipality_2023.feather'
-    #     hdd_munic_file_future = self.paths.master_data_dir + f'HDD_and_HDH_profiles/HDD_Municipality_{str(weather_year)}.feather'
-        
-    #     df_hdd_current = pd.read_feather(hdd_munic_file_current)
-    #     df_hdd_future = pd.read_feather(hdd_munic_file_future)
-        
-    #     header_current_t12 = "HDD_12_2023"
-    #     header_current_t15 = "HDD_15_2023"
-        
-    #     if weather_year==2023:
-    #         header_future_t12 = "HDD_12_2023"
-    #         header_future_t15 = "HDD_15_2023"
-    #     else:        
-    #         header_future_t12 = f"HDD_12_{str(weather_year)}_{rcp_scenario}_{ts_type}"
-    #         header_future_t15 = f"HDD_15_{str(weather_year)}_{rcp_scenario}_{ts_type}"
-
-    #     hdd_current_t12 = df_hdd_current.loc[
-    #         df_hdd_current['GGDENR'] == com_nr, header_current_t12
-    #         ].values[0]
-    #     hdd_future_t12 = df_hdd_future.loc[
-    #         df_hdd_future['GGDENR'] == com_nr, header_future_t12
-    #         ].values[0]
-
-    #     hdd_current_t15 = df_hdd_current.loc[
-    #         df_hdd_current['GGDENR'] == com_nr, header_current_t15
-    #         ].values[0]
-    #     hdd_future_t15 = df_hdd_future.loc[
-    #         df_hdd_future['GGDENR'] == com_nr, header_future_t15
-    #         ].values[0]
-        
-    #     scaling_factor_t12 = hdd_future_t12/hdd_current_t12
-    #     scaling_factor_t15 = hdd_future_t15/hdd_current_t15
-        
-    #     return scaling_factor_t12, scaling_factor_t15
-
     def __get_d_h_s_scaling_factors(
             self,
             com_nr,
             weather_year,
             hist_data_year,
-            rcp_scenario='RCP26',
-            ts_type='tas_median'
             ):
         """
         Obtain scaling factor for future space heating demand.
@@ -1472,13 +1400,13 @@ class EnergyDemand:
 
         """
         
-        valid_years = {2016,2017,2018,2019,2020,2021,2022,2023,2030,2040,2050}
+        valid_years = {2016,2017,2018,2019,2020,2021,2022,2023,2030,2035,2040,2050}
         if weather_year in valid_years:
             pass
         else:
             msg = (
                 f"Value for selected year ({weather_year}) is invalid. "
-                "Options are 2016-2023, 2030, 2040, or 2050.")
+                "Options are 2016-2023, 2030, 2035, 2040, or 2050.")
             raise ValueError(msg)
             
         if weather_year == hist_data_year:
@@ -1877,6 +1805,38 @@ class EnergyDemand:
                     self._vs_drain_flag[i] = 'idle'
 
             
+    def set_annual_heating_reference(self, profile, heat_sources):
+        """Record full-year heat allocation before truncation or storage use."""
+        # Copy the complete 365-day hourly profile so subsequent demand changes
+        # cannot mutate this reference through a shared array.
+        profile = np.array(profile, dtype=float, copy=True)
+        if (profile.shape != (8760,) or not np.isfinite(profile).all()
+                or (profile < 0).any()):
+            raise ValueError('Annual heating reference requires 8760 finite nonnegative hourly values.')
+        sources = {key: float(value) for key, value in heat_sources.items()}
+        if any(not np.isfinite(value) or value < 0 for value in sources.values()):
+            raise ValueError('Annual heating allocation must be finite and nonnegative.')
+        self._annual_heating_profile = profile
+        self._annual_heat_sources = sources
+
+    def get_annual_hp_peak_kW(self):
+        """Return annual HP building-heating peak, excluding all TES charging."""
+        # Missing annual data must not silently fall back to a short simulation
+        # or an infinite capacity. A valid zero-heat year returns exactly zero.
+        profile = getattr(self, '_annual_heating_profile', None)
+        if profile is None:
+            raise ValueError('Annual HP peak requires a complete 8760-hour heating reference before TES dispatch.')
+        return float(profile.max() * self._annual_heat_sources.get('heat_pump', 0.0))
+
+    def transfer_annual_heat_to_hp(self, source, fraction):
+        """Mirror a building-heater retrofit in the separate annual reference."""
+        # All these decentralised technologies use the same heating profile.
+        # Transfer their annual heat with the exact fraction used by dispatch.
+        sources = self._annual_heat_sources
+        shifted = sources.get(source, 0.0) * fraction
+        sources[source] = sources.get(source, 0.0) - shifted
+        sources['heat_pump'] = sources.get('heat_pump', 0.0) + shifted
+
     def __compute_d_h_profile(self, n_days = 365):
         
         d_h_profile = np.array(self._d_h)/self._d_h_yr
@@ -2010,7 +1970,18 @@ class EnergyDemand:
             Dataframe with hourly time-series of partial heat demand.
         """
         
-        # d_h_profile = df_base['d_h']/df_base['d_h'].sum()
+        # Capture the annual allocation before the simulation profile is cut.
+        # Repeating this after renovation replaces the old reference rather
+        # than retaining capacities based on pre-renovation heating demand.
+        if len(self._d_h) == 8760:
+            annual_profile = (np.asarray(self._d_h, dtype=float) / self._d_h_yr
+                              if self._d_h_yr > 0 else np.zeros(8760))
+            self.set_annual_heating_reference(annual_profile, dict(zip(heat_labels, heat_values)))
+        else:
+            # Other callers may provide partial data, but combined TES dispatch
+            # must reject it rather than reuse a stale or partial annual peak.
+            self._annual_heating_profile = None
+            self._annual_heat_sources = {}
         self.__compute_d_h_profile(n_days)
         # for heating_type in zip(heat_labels, heat_values):
         #     df_base[heating_type[0]] = heating_type[1]*d_h_profile

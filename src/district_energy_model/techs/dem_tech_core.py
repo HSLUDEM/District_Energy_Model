@@ -126,11 +126,38 @@ class TechCore():
         return 0
         # --> To be implemented in child class
 
+    def set_cost_basis(self, optimisation):
+        """
+        Set by the cost module before it reads the costs of this technology.
+        optimisation=True: the costs of an optimisation result; maximum
+        capacities (e.g. capacity_kWh_max of storages, updated to the optimised
+        capacity) and forced capacities (force_cap_max) are built capacities.
+        optimisation=False (simulation): only operated capacity causes capex
+        and maintenance; maxima are limits of the optimisation only. Forced
+        capacities (force_cap_max) are deployed by the user and cost in full
+        in simulations too.
+        """
+        self._costs_from_optimisation = bool(optimisation)
+
+    def costs_from_optimisation(self):
+        # Default (cost basis not set): as an optimisation, i.e. the former behaviour.
+        return getattr(self, '_costs_from_optimisation', True)
+
+    def _cap_is_built(self):
+        # Finite capacity _cap (e.g. capacity_kWh_max of storages) costed in full: in optimisations
+        # (optimised capacity) and, if forced (force_cap_max), also in simulations.
+        return (hasattr(self, '_cap') and self._cap != 'inf'
+                and (self.costs_from_optimisation() or bool(getattr(self, '_force_cap_max', False))))
+
     def get_total_capex(self):
         if not hasattr(self, "_capex"):
             return 0
-        if hasattr(self, '_cap') and self._cap != 'inf': 
-            return self._capex*(self.get_cap() - self.existing)
+
+        if self._cap_is_built():
+            # Never negative (as in the branch below), e.g. if the existing
+            # capacity were ever larger than the selected capacity:
+            return self._capex*max(0.0, self.get_cap() - self.existing)
+
         if hasattr(self, "_capex_one_to_one_replacement"):
             total_capacity = self.get_output().max()
             if total_capacity <= self.existing:
@@ -151,7 +178,7 @@ class TechCore():
     def get_total_maintenance(self):
         if not hasattr(self, "_maintenance_cost"):
             return 0
-        if hasattr(self, '_cap') and self._cap != 'inf':
+        if self._cap_is_built():
             return self._maintenance_cost*self.get_cap()
         if hasattr(self, '_maintenance_cost'):
             return self._maintenance_cost*self.get_installed_cap()
@@ -240,6 +267,7 @@ class TechCore():
         for attr in ['_v_h_max', 'v_max', 'kw_max', 'kW_el_max', '_cap', '_p_max']:
             if hasattr(self, attr):
                 return getattr(self, attr)
+        # None of the attributes exists:
         if debug:
             warnings.warn(f"No max_capacity attribute found returning 'inf' for object {self}")
         return 'inf'

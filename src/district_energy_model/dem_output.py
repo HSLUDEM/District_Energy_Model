@@ -440,6 +440,34 @@ def total_costs_to_file(dir_path,
         for key, value in dictionary.items():
             f.write('%s: %s\n' % (key, value))
             
+def capacities_to_file(dir_path,
+                       df_capacities,
+                       filename = 'capacities.csv'):
+    """
+    Writes the optimised capacities of the technologies to a .csv file and
+    stores it in dir_path directory.
+
+    Parameters
+    ----------
+
+    dir_path : string
+        Path to directory where file should be saved.
+    df_capacities : pandas dataframe
+        Dataframe with one row per technology. It is generated using the
+        get_capacities() method of the CalliopeOptimiser class in
+        dem_calliope module.
+    filename : string
+        Name of csv file. Must contain extension (.csv).
+
+    Returns
+    -------
+    n/a
+    """
+
+    file = dir_path + '/' + filename
+
+    df_capacities.to_csv(file, index=False)
+
 def pareto_metrics_to_csv_SUPERSEDED(
         dir_path,
         pareto_results,
@@ -615,6 +643,18 @@ col_CH_nuclear = f'rgba(205,133,0,{opac})' # 'orange3'
 col_CH_wind =  f'rgba(140,20,252,{opac*opac_red_factor})'
 col_CH_biomass = f'rgba(50,205,50,{opac})' # 'limegreen'
 col_CH_other = f'rgba(162,205,90,{opac})' # 'darkolivegreen3'
+
+# National generators (national_generation tech; one colour per generator, cycled):
+col_national_generation = [
+    f'rgba(141,111,184,{opac})',
+    f'rgba(0,128,128,{opac})',
+    f'rgba(218,165,32,{opac})',
+    f'rgba(70,130,180,{opac})',
+    f'rgba(188,143,143,{opac})',
+    f'rgba(85,107,47,{opac})',
+    f'rgba(199,21,133,{opac})',
+    f'rgba(112,128,144,{opac})',
+    ]
 
 col_heat_pump = f'rgba(134, 7, 32,{opac})' # '#860720'
 col_heat_pump_cp = f'rgba(134, 7, 100,{opac})' # '#860720'
@@ -894,6 +934,28 @@ electricity_balance_colors_mpl = [
     col_mpl_demand_unmet,
     col_mpl_grid_export        
     ]
+
+def get_electricity_balance_series(df_plot):
+    """
+    Return the series (columns, legend labels, colors) of the electricity
+    balance plots. The national generators (columns 'v_e_nat_<generator>') are
+    added before the cross-border import if present in df_plot.
+    """
+    gens = [
+        c[len('v_e_nat_pot_'):] for c in df_plot.columns
+        if c.startswith('v_e_nat_pot_')
+        ]
+    i = electricity_balance_y.index('m_e_cbimport')
+    y = (electricity_balance_y[:i]
+         + [f'v_e_nat_{g}' for g in gens]
+         + electricity_balance_y[i:])
+    labels = (electricity_balance_legend_labels[:i]
+              + [f'National {g}' for g in gens]
+              + electricity_balance_legend_labels[i:])
+    colors = (electricity_balance_colors[:i]
+              + [col_national_generation[k % len(col_national_generation)] for k in range(len(gens))]
+              + electricity_balance_colors[i:])
+    return y, labels, colors
 
 heat_balance_y=[
     'v_h_hp',
@@ -1271,12 +1333,13 @@ def plot_electricity_balance_hourly(df_scen,
     df_plot = df_plot/1000
     
     # Identify available columns
-    valid_columns = df_plot.columns.intersection(electricity_balance_y).tolist()
+    electricity_balance_y_all, electricity_balance_labels_all, electricity_balance_colors_all = get_electricity_balance_series(df_plot)
+    valid_columns = df_plot.columns.intersection(electricity_balance_y_all).tolist()
         
     # Use zip to filter the lists based on valid_columns
     filtered_data = [
         (col, label, color) 
-        for col, label, color in zip(electricity_balance_y, electricity_balance_legend_labels, electricity_balance_colors) 
+        for col, label, color in zip(electricity_balance_y_all, electricity_balance_labels_all, electricity_balance_colors_all) 
         if col in valid_columns
     ]
     
@@ -1780,13 +1843,14 @@ def plot_electricity_balance_daily(
     # Create plot:
     
     # Identify available columns
-    valid_columns = df_plot.columns.intersection(electricity_balance_y).tolist()
+    electricity_balance_y_all, electricity_balance_labels_all, electricity_balance_colors_all = get_electricity_balance_series(df_plot)
+    valid_columns = df_plot.columns.intersection(electricity_balance_y_all).tolist()
     
     
     # Use zip to filter the lists based on valid_columns
     filtered_data = [
         (col, label, color) 
-        for col, label, color in zip(electricity_balance_y, electricity_balance_legend_labels, electricity_balance_colors) 
+        for col, label, color in zip(electricity_balance_y_all, electricity_balance_labels_all, electricity_balance_colors_all) 
         if col in valid_columns
     ]
     
@@ -1981,13 +2045,14 @@ def plot_electricity_balance_weekly(df_scen,
     # Create plot:
         
     # Identify available columns
-    valid_columns = df_plot.columns.intersection(electricity_balance_y).tolist()
+    electricity_balance_y_all, electricity_balance_labels_all, electricity_balance_colors_all = get_electricity_balance_series(df_plot)
+    valid_columns = df_plot.columns.intersection(electricity_balance_y_all).tolist()
     
     
     # Use zip to filter the lists based on valid_columns
     filtered_data = [
         (col, label, color) 
-        for col, label, color in zip(electricity_balance_y, electricity_balance_legend_labels, electricity_balance_colors) 
+        for col, label, color in zip(electricity_balance_y_all, electricity_balance_labels_all, electricity_balance_colors_all) 
         if col in valid_columns
     ]
     
@@ -4611,12 +4676,11 @@ def plot_tesdc_sos_hourly(
         timeframe_end='12-31',
         axes_font_size=16,
         title_font_size=24,
-        split_charging_sources=False,
+        show_hp_charging=False,
         ):
-    """Plot stored TESDC heat and, for combined dispatch, charging by source.
+    """Plot stored TESDC heat and, for combined dispatch, HP charging input.
 
-    Stacked bars show HP and independent electric-heater input before TES
-    losses. Stored heat remains one mixed state, without origin attribution.
+    Hourly bars show HP heat input before TES charging losses.
     The existing timeframe arguments remain reserved for future filtering.
     Return the figure as well as writing the requested HTML/SVG outputs.
     """
@@ -4627,48 +4691,32 @@ def plot_tesdc_sos_hourly(
     stored = np.asarray(df_scen.get('q_h_tesdc', np.zeros(len(df_scen))), dtype=float) / 1000
     stored_trace = go.Scatter(x=x, y=stored, mode='lines', name='Stored heat',
                               line=dict(color='#172D42'))
-    if split_charging_sources:
-        # Only combined dispatch guarantees that all non-direct charging is HP
-        # heat. Other scenarios retain the stored-energy plot without guessing.
+    if show_hp_charging:
+        # Combined dispatch charges only through HP. Other TES modes retain
+        # their existing stored-energy plot without assuming a heat source.
         total = df_scen['u_h_tesdc'].to_numpy(dtype=float)
-        direct = df_scen['u_h_tesdc_direct'].to_numpy(dtype=float)
-        if (not np.isfinite(total).all() or not np.isfinite(direct).all()
-                or (direct < -1e-8).any() or (total - direct < -1e-8).any()):
-            raise ValueError('TES charging sources must be finite, nonnegative parts of total input.')
-        hp = np.maximum(total - direct, 0.0) / 1000
-        direct = np.maximum(direct, 0.0) / 1000
+        if not np.isfinite(total).all() or (total < -1e-8).any():
+            raise ValueError('TES charging input must be finite and nonnegative.')
+        hp = np.maximum(total, 0.0) / 1000
         fig = make_subplots(rows=2, cols=1, shared_xaxes=True,
                             vertical_spacing=0.15,
-                            subplot_titles=('Stored heat', 'Charging input by source (before TES losses)'))
+                            subplot_titles=('Stored heat', 'HP charging input (before TES losses)'))
         fig.add_trace(stored_trace, row=1, col=1)
         # Keep one bar per original hourly timestep, even for annual runs.
         # Users can zoom into short periods without losing hourly detail.
-        sources = pd.DataFrame({'hp': hp, 'direct': direct}, index=pd.DatetimeIndex(x))
-        charging, bar_duration, charging_period = sources, 3600000, 'hour'
-        total_heat = float(sources.to_numpy().sum())
-        for key, name, color in [('hp', 'HP to TES', '#0072B2'),
-                                  ('direct', 'Direct electric heater to TES', '#D55E00')]:
-            # Quantities and percentages keep even a genuinely small source
-            # identifiable. Zero sources stay inactive rather than painting over
-            # another source, and opaque bars remain legible in a full-year view.
-            amount = float(sources[key].sum())
-            share = amount / total_heat * 100 if total_heat > 0 else 0.0
-            active = bool(np.any(sources[key].to_numpy() > 1e-11))
-            fig.add_trace(go.Bar(x=charging.index, y=charging[key],
-                                    name=f'{name}: {amount * 1000:.2f} kWh ({share:.1f}%)',
-                                    width=bar_duration * 0.85,
-                                    visible=True if active else 'legendonly',
-                                    marker=dict(color=color, line=dict(width=0)),
-                                    hoverinfo='x+y+name'), row=2, col=1)
-        fig.update_layout(barmode='stack')
+        fig.add_trace(go.Bar(x=x, y=hp,
+                            name=f'HP to TES: {float(hp.sum()) * 1000:.2f} kWh',
+                            width=3600000 * 0.85,
+                            marker=dict(color='#0072B2', line=dict(width=0)),
+                            hoverinfo='x+y+name'), row=2, col=1)
     else:
         fig = go.Figure(data=[stored_trace])
 
     # Match existing TES plots while giving each panel its own energy units.
-    fig.update_layout(title='TESDC - Stored heat and charging sources' if split_charging_sources
+    fig.update_layout(title='TESDC - Stored heat and HP charging' if show_hp_charging
                       else 'TESDC - Stored heat (hourly)', title_x=0.5,
                       title_font_size=title_font_size, plot_bgcolor='white',
-                      height=700 if split_charging_sources else svg_height,
+                      height=700 if show_hp_charging else svg_height,
                       legend=dict(orientation='h', traceorder='normal', x=0, y=-0.18,
                                   font=dict(size=min(axes_font_size, 14))),
                       margin=dict(b=120))
@@ -4677,12 +4725,12 @@ def plot_tesdc_sos_hourly(
                       tickfont=dict(size=axes_font_size), titlefont=dict(size=axes_font_size))
     fig.layout.xaxis.update(dict(axis_style, tickformat='%d %b %H:%M'))
     fig.layout.yaxis.update(dict(axis_style, title='Stored heat [MWh]'))
-    if split_charging_sources:
+    if show_hp_charging:
         fig.layout.xaxis2.update(dict(axis_style, tickformat='%d %b %H:%M'))
-        fig.layout.yaxis2.update(dict(axis_style, title=f'Charging heat [MWh / {charging_period}]'))
+        fig.layout.yaxis2.update(dict(axis_style, title='Charging heat [MWh / hour]'))
     if output_svg:
         fig.write_image(dir_path + '/' + filename + '.svg', width=svg_width,
-                        height=700 if split_charging_sources else svg_height)
+                        height=700 if show_hp_charging else svg_height)
     if output_html:
         fig.write_html(dir_path + '/' + filename + '.html')
     return fig
@@ -5309,6 +5357,13 @@ def plot_sankey_total(df_scen,
     # input streams (import)
     inputs = ['m_e_cbimport', 
               'm_gas', 'm_h_dh']+['m_e_ch_biomass','m_e_ch_hydro','m_e_ch_nuclear','m_e_ch_other','m_e_ch_wind'] + ['m_wd', 's_wd']
+    
+    # National generators (used generation, columns 'v_e_nat_<generator>'):
+    national_inputs = [
+        'v_e_nat_' + c[len('v_e_nat_pot_'):] for c in df_plot.index
+        if c.startswith('v_e_nat_pot_')
+        ]
+    inputs = inputs + national_inputs
 
     #output streams
     outputs = ['d_e_ev', 'd_e_baseline', 'd_h_hw', 'd_h_s']
@@ -5380,6 +5435,9 @@ def plot_sankey_total(df_scen,
     
     for sitename in distinct_tes_sites:
         nodeNames[sitename]  = sitename
+    
+    for keyword in national_inputs:
+        nodeNames[keyword] = 'National ' + keyword[len('v_e_nat_'):]
 
     specialColornames = {'d_e_baseline': carriercolors[carriers.index('e')], 'd_e_ev': carriercolors[carriers.index('e')],
                          'd_h_s': carriercolors[carriers.index('h')], 'd_h_hw': carriercolors[carriers.index('h')], 
@@ -6855,7 +6913,7 @@ def plot(
                 dir_path=results_path,
                 output_svg = toggle_svg,
                 output_html = toggle_html,
-                split_charging_sources=combined_storage,
+                show_hp_charging=combined_storage,
                 )
             plot_bes_sos_hourly(
                 df_scen=df_scen,
@@ -7030,7 +7088,7 @@ def plot(
             dir_path=results_path,
             output_svg = toggle_svg,
             output_html = toggle_html,
-            split_charging_sources=combined_storage,
+            show_hp_charging=combined_storage,
             )
         plot_bes_sos_hourly(
             df_scen=df_scen,

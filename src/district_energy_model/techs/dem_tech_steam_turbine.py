@@ -291,7 +291,15 @@ class SteamTurbine(TechCore):
     
     def get_allow_heat_export(self):
         return self._allow_heat_export
-    
+
+    def get_energy_revenue(self):
+        # Subsidy for exported heat (heat_export_subsidy), as in the optimiser
+        # (Calliope export cost of the heat carrier). The exported heat is only
+        # set by the optimiser (0 in simulations):
+        if not self._allow_heat_export:
+            return 0.0
+        return self._heat_export_subsidy*np.sum(self.get_v_h_waste())
+
     def get_eta_el(self):
         self.num_test(self._eta_el)
         return self._eta_el
@@ -309,7 +317,8 @@ class SteamTurbine(TechCore):
         return self._u_steam
     
     def get_installed_cap(self):
-        # With force_cap_max, the optimiser builds kW_el_max (energy_cap_equals), even if it is not fully used:
+        # With force_cap_max, kW_el_max is deployed (optimiser: energy_cap_equals) and costed in optimisations
+        # and simulations, even if it is not fully used:
         if self._force_cap_max and self._kW_el_max != 'inf':
             return max(self.get_output().max(), self._kW_el_max)
         return self.get_output().max()

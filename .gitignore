@@ -8,6 +8,7 @@
 
 # ignore specific files:
 # ---------------------
+CLAUDE.md
 settings.json
 config/config_files/*.yml
 config/config_files/*.yaml
@@ -26,10 +27,12 @@ data/
 data/*
 **/tmp*
 **/dev_us_*
+doc/DEM_code_audit.md
 
 # ignore directories:
 # ------------------
 0_results_WORKSTATION/
+doc/bug_fixing/
 dem_output*/
 data_OREES_study/
 #dist/
