@@ -227,9 +227,7 @@ class SolarThermalInstallation(TechCore):
                           energy_scaling_factor
                           ):
         
-        self._share_occupied
-
-        p_max_occ = self._max_profile.max() * self._share_occupied
+        p_max_occ = self.get_occupied_cap()
         #print(f"p_max_occ: {p_max_occ} This should be the power of the existing installation")
         p_max_unocc = self._max_profile.max() * np.round((1.0 - self._share_occupied),5)
 
@@ -291,6 +289,18 @@ class SolarThermalInstallation(TechCore):
         headers.append(header)
 
         return techs_dict, headers
+
+    def get_occupied_cap(self):
+        """
+        Capacity of the existing (occupied) part of this installation [kW_th]:
+        occupied share times the peak of the profile. Read at the time of the
+        call, i.e. with the current share (e.g. after the demand-side
+        renovation) and the profile of the simulated period. The optimiser
+        (energy_cap_max of the occupied tech, without capex) and the cost
+        module (SolarThermalType.get_total_capex) both use this value, so
+        their costs are consistent.
+        """
+        return self._max_profile.max() * self._share_occupied
 
     def get_resource(self):
         return self._max_profile

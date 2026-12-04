@@ -502,7 +502,11 @@ class SolarThermalType(TechCore):
     def get_total_capex(self):
         capex = 0
         for installation in self._installations:
-            installation_capex = installation._capex*(installation._v_h.max() - installation._existing)
+            # Existing (capex-free) capacity as in the optimiser: current
+            # occupied share and peak of the simulated period, not the status
+            # quo stored by get_existing() (the demand-side renovation lowers
+            # the share and the profiles are cut to number_of_days later):
+            installation_capex = installation._capex*(installation._v_h.max() - installation.get_occupied_cap())
             if installation_capex >= 0:
                 capex += installation_capex
         if capex <= 0:
@@ -529,4 +533,6 @@ class SolarThermalType(TechCore):
 
     def get_existing(self):
         for installation in self._installations:
-            installation._existing = installation._max_profile.max()*installation._share_occupied
+            # Status quo (before the scenarios); not used for the capex, see
+            # get_total_capex():
+            installation._existing = installation.get_occupied_cap()
