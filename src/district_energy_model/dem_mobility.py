@@ -151,7 +151,7 @@ class MobilityDemand:
 
     def update_df_results(self, df, actual_electricity):
         """Publish electricity hourly; distance is published separately by day."""
-        df['d_e_mobility_reference'] = self.profiles['cp']
+        df.drop(columns=['d_e_mobility_reference'], errors='ignore', inplace=True)
         # Shared charging is allocated proportionally, not separately optimised.
         phev_fraction = (self._phev_charging_scale / self._charging_scale
                          if self._charging_scale > 0 else 0.0)

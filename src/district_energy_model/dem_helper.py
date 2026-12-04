@@ -400,7 +400,8 @@ def update_df_results(
     
     # Remove obsolete hourly traffic columns when refreshing an existing frame.
     traffic_columns = [col for col in df_results.columns
-                       if col in ('m_petrol', 'm_diesel', 'm_petrol_l', 'm_diesel_l')
+                       if col in ('m_petrol', 'm_diesel', 'm_petrol_l', 'm_diesel_l',
+                                  'd_e_mobility_reference')
                        or col.startswith(('d_mobility_', 'm_co2_petrol_', 'm_co2_diesel_'))]
     df_results.drop(columns=traffic_columns, inplace=True)
     # Setting all values to 0
@@ -1475,6 +1476,8 @@ def create_dict_yr(df_base, energy_demand=None, supply=None):
     dict_yr = {}
     
     for column in columns:
+        if column == 'd_e_mobility_reference':
+            continue  # Retired unscaled input profile, not a model demand.
         dict_yr[column + '_yr'] = df_base[column].sum()
 
     if energy_demand is not None and supply is not None:

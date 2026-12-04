@@ -112,12 +112,6 @@ class CalliopeOptimiser:
         if mobility.get('enabled', False):
             self.ev_flex_flag = (mobility['ev_flexibility']
                                  and np.any(self.energy_demand.get_f_e_ev_pot_dy() > 0))
-        elif (
-            self.scen_techs['scenarios']['demand_side']
-            and self.scen_techs['demand_side']['ev_integration']
-            and self.scen_techs['demand_side']['ev_flexibility']
-                ):
-            self.ev_flex_flag = True
         else:
             self.ev_flex_flag = False            
             

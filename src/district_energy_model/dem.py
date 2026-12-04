@@ -1342,21 +1342,6 @@ class DistrictEnergyModel:
                 self.tech_instances['solarthermal_rooftop'].set_power_up_for_replacement(power_up_for_replacement)
 
             
-            if (scen_techs['demand_side']['ev_integration']
-                    and not scen_techs.get('mobility', {}).get('enabled', False)):
-                print('\n demand_side')
-                self.energy_demand.compute_d_e_ev(
-                    ev_profiles_dir=self.ev_profiles_dir,
-                    ev_profile_cp_file=self.ev_profile_cp_file,
-                    ev_profile_fe_file=self.ev_profile_fe_file,
-                    ev_profile_pd_file=self.ev_profile_pd_file,
-                    ev_profile_pu_file=self.ev_profile_pu_file,                    
-                    ev_integration_factor=scen_techs['demand_side']['ev_integration_factor'],
-                    com_percent = self.com_percent_2,
-                    optimisation = scen_techs['optimisation']['enabled'],
-                    ev_flexibility = scen_techs['demand_side']['ev_flexibility'],
-                    )
-
             # Electricity demand for heating (hourly and annual):
             self.energy_demand.compute_d_e_h(self.tech_instances)
 

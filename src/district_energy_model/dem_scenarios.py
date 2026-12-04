@@ -23,6 +23,13 @@ from district_energy_model import dem_mobility
 def configure_mobility(energy_demand, scen_techs, supply, reference_profiles,
                        scenario=False):
     """Apply baseline or scenario traffic using the shared mobility calculations."""
+    legacy_ev_keys = {'ev_integration', 'ev_integration_factor', 'ev_flexibility'}
+    obsolete = legacy_ev_keys.intersection(scen_techs.get('demand_side', {}))
+    if obsolete:
+        raise ValueError(
+            'Removed demand_side EV settings: ' + ', '.join(sorted(obsolete))
+            + '. Use mobility.enabled, mobility.scenario_bev_share_percent, '
+              'mobility.ev_flexibility and scenarios.traffic_electrification instead.')
     config = scen_techs.get('mobility', {})
     active_scenario = scen_techs['scenarios'].get('traffic_electrification', False)
     if not isinstance(config.get('enabled', False), bool):

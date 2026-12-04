@@ -894,9 +894,8 @@ scen_techs = {
         # 'year': 2023, # Options: 2023, 2030, 2040, 2050
         'rcp_scenario':'RCP26',
         'ts_type':'tas_median',
-        'ev_integration':True,
-        'ev_integration_factor':100, # [%] share of electric vehicle in total fleet
-        'ev_flexibility': True, # only in combination with optimisation
+        # Vehicle electrification and charging flexibility are configured only
+        # under mobility and scenarios.traffic_electrification.
 
         'total_renovation': True,
         'use_constant_total_renovation_rate': True,
