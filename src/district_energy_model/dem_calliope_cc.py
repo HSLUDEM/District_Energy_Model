@@ -1183,9 +1183,10 @@ def get_electricity_export_flows(backend_model):
     -------
     export_ltcs : list of str
         loc::tech::carrier entries of carrier_export (tech-level export).
-    grid_export_ltc : str or None
-        loc::tech::carrier entry of the grid export tech (carrier_con), if
-        present.
+    grid_export_ltcs : list of str
+        loc::tech::carrier entries of the grid export techs (carrier_con):
+        the general exit grid_export and the exits grid_export_<tech> of
+        technologies with own feed-in tariff.
     """
     export_ltcs = []
     if hasattr(backend_model, 'loc_tech_carriers_export'):
@@ -1193,12 +1194,69 @@ def get_electricity_export_flows(backend_model):
             ltc for ltc in backend_model.loc_tech_carriers_export
             if ltc.split('::')[-1] in ELECTRICITY_EXPORT_CARRIERS
             ]
-    
-    grid_export_ltc = 'Grid_Connection_Node::grid_export::electricity'
-    if grid_export_ltc not in backend_model.loc_tech_carriers_con:
-        grid_export_ltc = None
-    
-    return export_ltcs, grid_export_ltc
+
+    grid_export_ltcs = []
+    for ltc in backend_model.loc_tech_carriers_con:
+        loc, tech, carrier = str(ltc).split('::')
+        if (
+                loc == 'Grid_Connection_Node'
+                and carrier == 'electricity'
+                and (tech == 'grid_export' or tech.startswith('grid_export_'))
+                ):
+            grid_export_ltcs.append(ltc)
+
+    return export_ltcs, grid_export_ltcs
+
+
+def grid_export_tech_constraints(model, export_flows):
+    """
+    Limit the export of each technology with own feed-in tariff
+    (grid_export -> tech_tariffs) to the electricity the technology delivers
+    to the system in the same timestep:
+
+        F_k(t) <= sum_i P_k,i(t) - sum_i X_k,i(t)
+
+    F_k: export through the exit grid_export_<k> of technology k (paid at its
+    own tariff); P_k,i: electricity generation of the Calliope techs i of k
+    (carrier_prod); X_k,i: their direct export (carrier_export, paid at
+    export_subsidy). All other export, e.g. of batteries, uses the general
+    exit grid_export (default tariff). The constraint only limits the exits;
+    the energy balance of the grid node is unchanged.
+
+    Parameters
+    ----------
+    model : Calliope model
+        Calliope model instance (built with build_only = True).
+    export_flows : dict
+        Per technology k: {'exit': loc::tech::carrier of its exit,
+        'prod': list of loc::tech::carrier of its generation,
+        'export': list of loc::tech::carrier of its direct export}.
+
+    Returns
+    -------
+    Calliope model
+        Calliope model instance.
+    """
+    def make_rule(exit_ltc, prod_ltcs, export_ltcs):
+        def grid_export_tech_rule(backend_model, timestep):
+            delivered = sum(
+                backend_model.carrier_prod[ltc, timestep] for ltc in prod_ltcs
+                )
+            delivered -= sum(
+                backend_model.carrier_export[ltc, timestep] for ltc in export_ltcs
+                )
+            # carrier_con is negative:
+            return -backend_model.carrier_con[exit_ltc, timestep] <= delivered
+        return grid_export_tech_rule
+
+    for tech, flows in export_flows.items():
+        model.backend.add_constraint(
+            f'grid_export_{tech}_limit_constraint',
+            ['timesteps'],
+            make_rule(flows['exit'], flows['prod'], flows['export'])
+            )
+
+    return model
 
 
 def national_generation_no_export_constraints(
@@ -1244,9 +1302,9 @@ def national_generation_no_export_constraints(
     """
     backend_model = model._backend_model
     
-    export_ltcs, grid_export_ltc = get_electricity_export_flows(backend_model)
+    export_ltcs, grid_export_ltcs = get_electricity_export_flows(backend_model)
     
-    if len(export_ltcs) == 0 and grid_export_ltc is None:
+    if len(export_ltcs) == 0 and len(grid_export_ltcs) == 0:
         # No export possible; no constraint required.
         return model
     
@@ -1275,8 +1333,8 @@ def national_generation_no_export_constraints(
         def no_export_constraint_rule(backend_model):
             ts = backend_model.timesteps.at(ts_i + 1) # Pyomo Sets are 1-indexed
             export = sum(backend_model.carrier_export[ltc, ts] for ltc in export_ltcs)
-            if grid_export_ltc is not None:
-                export += -backend_model.carrier_con[grid_export_ltc, ts] # carrier_con is negative
+            for ltc in grid_export_ltcs:
+                export += -backend_model.carrier_con[ltc, ts] # carrier_con is negative
             return export <= big_M * (1 - binary[ts_i])
         return no_export_constraint_rule
     

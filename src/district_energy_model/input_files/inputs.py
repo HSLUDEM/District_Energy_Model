@@ -241,8 +241,20 @@ scen_techs = {
         'kWp_max':'inf', 
         'eta_overall': 0.23*0.95,
         'lifetime':25,
-        'base_capex':2079, #capex per installed kWp power. This is not the same as the peak of the solar PV production; Source: Photovoltaikmarkt:Lionel Bloch, Planair SA Yannick Sauter, Planair SA Florent Jacqmin, Planair SA Preisbeobachtungsstudie 2024 https://pubdb.bfe.admin.ch/de/publication/download/12228capex per installed kWp power. This is not the same as the peak of the solar PV production. Source: Photovoltaikmarkt: Preisbeobachtungsstudie 2024 Lionel Bloch, Planair SA Yannick Sauter, Planair SA Florent Jacqmin, Planair SA Preisbeobachtungsstudie 2024 https://pubdb.bfe.admin.ch/de/publication/download/12227
-        'base_maintenance_cost': 37.0, # [CHF/kWp/year]
+        'base_capex':[2928,1635,1167,2928,1635,1167,2928,1635,1167], #capex per installed kWp power. This is not the same as the peak of the solar PV production; Source: Photovoltaikmarkt:Lionel Bloch, Planair SA Yannick Sauter, Planair SA Florent Jacqmin, Planair SA Preisbeobachtungsstudie 2024 https://pubdb.bfe.admin.ch/de/publication/download/12228capex per installed kWp power. This is not the same as the peak of the solar PV production. Source: Photovoltaikmarkt: Preisbeobachtungsstudie 2024 Lionel Bloch, Planair SA Yannick Sauter, Planair SA Florent Jacqmin, Planair SA Preisbeobachtungsstudie 2024 https://pubdb.bfe.admin.ch/de/publication/download/12227
+        # base_capex: one number for all groups, or a list with one value per
+        # group that has a cost, i.e. all groups except the existing group 0.
+        # There are NUM_GROUPS = 10 roof groups (dem_solar_preprocessing_switzerland.py):
+        # group 0 = existing installations; groups 1-9 = 3 irradiation classes
+        # (1-3 low, 4-6 medium, 7-9 high) x 3 roof-face sizes (small, medium,
+        # large). The list therefore has 9 values for groups 1-9, in the order
+        # small/medium/large for low, then medium, then high irradiation.
+        # [CHF/kWp installed]
+        'base_maintenance_cost': [37.0]*10, # [CHF/kWp/year]
+        # base_maintenance_cost: one number for all groups, or a list with one
+        # value per group including the existing group 0, i.e. NUM_GROUPS = 10
+        # values for groups 0-9 (same group order as above).
+        # Groups missing in a municipality keep their position (zero potential).
         'interest_rate':interest_rate,
         'export_subsidy': 0 if force_asynchronous_storage else no_force_asynchronous_storage_export_subsidy,
         'only_use_installed':False,
@@ -346,10 +358,24 @@ scen_techs = {
         'tariff_timeseries_filepath': '',
         'co2_intensity_timeseries_filepath': '',
 
-        'constant_tariff_CHFpkWh':grid_feed_in_tariff_CHFpkWh, #0.29, # [CHF/kWh] electricity feed-in tariff
-        'constant_co2_intensity':0.0,
+        'constant_tariff_CHFpkWh':grid_feed_in_tariff_CHFpkWh, #0.29, # [CHF/kWh] electricity feed-in tariff (default tariff: all export without own tariff, e.g. batteries)
+        'constant_co2_intensity':0.0, # [kgCO2/kWh] CO2 credit of exported electricity (all exports)
         'lifetime':25,
-        'interest_rate':interest_rate
+        'interest_rate':interest_rate,
+        'tech_tariffs':{
+            # Own feed-in tariff of single technologies (optimisation only;
+            # empty by default: all export at the default tariff). The export
+            # at the own tariff is limited to the technology's generation in
+            # each hour. See doc/grid_export_tech_tariffs.md. Technologies:
+            # solar_pvrooftop, solar_pvalpine, wind_power, hydro_power,
+            # anaerobic_digestion_chp, wood_gasification_chp, chp_gt,
+            # gas_turbine_cp, steam_turbine, waste_to_energy. E.g.:
+            # 'solar_pvrooftop':{
+            #     'tariff_mode':'const', # 'const' (default) or 'file'
+            #     'constant_tariff_CHFpkWh':0.08, # [CHF/kWh]
+            #     'tariff_timeseries_filepath':'', # .feather or .npy (tariff_mode 'file')
+            #     },
+            },
         },
               
     'tes':{ # tes (thermal energy storage) (large scale, connected to District Heating Network)
@@ -826,14 +852,22 @@ scen_techs = {
         # 'pv_integration':True,
         'wind_integration':False,
         # 'wind_integration':True,
+        # Manual TES: runs as scenario_battery_plus_thermal_energy_storage with
+        # only tes_decentralised (size: thermal_energy_storage_scenario);
+        # ignored (with a warning) in optimisations:
         'thermal_energy_storage':False,
         # 'thermal_energy_storage':True,
         'nuclear_phaseout':False,
         # 'nuclear_phaseout':True,
+        # Manual BES: runs as scenario_battery_plus_thermal_energy_storage with
+        # only bes (size: battery_energy_storage_scenario); not together with
+        # thermal_energy_storage (use the combined scenario for both);
+        # ignored (with a warning) in optimisations:
         'battery_energy_storage': False,
         # 'battery_energy_storage': True,
 
-        # Manual surplus-driven controller for the combined storage system:
+        # Manual surplus-driven controller for the combined storage system
+        # (ignored with a warning in optimisations):
         'scenario_battery_plus_thermal_energy_storage': False,
 
         },
@@ -843,6 +877,15 @@ scen_techs = {
         'electricity_supply_order': [
             'solar_pvrooftop', 'solar_pvalpine', 'wind_power', 'biomass', 'hydro_power',
         ],
+        # Size [kWh] and initial charge [-] of each storage in this scenario.
+        # They define the storage's size and its cost in the simulation; the
+        # technologies' capacity_kWh_max is only the optimiser's maximum and is
+        # not used here. A storage takes part if its technology is deployed
+        # and its capacity_kWh is > 0 (> 0 with deployment False is an error).
+        'storages': {
+            'bes': {'capacity_kWh': 0.0, 'initial_charge': 0.0},
+            'tes_decentralised': {'capacity_kWh': 0.0, 'initial_charge': 0.0},
+        },
         'storage_priority': {
             'charge': ['bes', 'tes_decentralised'],
             'discharge': ['tes_decentralised', 'bes'], # tes will only provide heat and never electricity
@@ -958,7 +1001,8 @@ scen_techs = {
             'solar_pvrooftop'
             ],
         'potential_integration_factor' : {
-            'solar_pvrooftop': [pvpf/100, pvpf/100, pvpf/100, pvpf/100]
+            # one factor per rooftop roof group (NUM_GROUPS = 10, groups 0-9):
+            'solar_pvrooftop': [pvpf/100]*10
             }, 
     },
 
@@ -966,11 +1010,17 @@ scen_techs = {
         'potential_integration_factor' : wppf/100, #Potential integration factor for wind
     },
 
+    # Size and initial charge of tes_decentralised in the 'thermal_energy_storage'
+    # scenario (used as scenario_battery_plus_thermal_energy_storage.storages;
+    # capacity_kWh_max of tes_decentralised is only the optimiser's maximum):
     'thermal_energy_storage_scenario': {
-        'capacity_kWh': 0,
+        'capacity_kWh': 0, # [kWh] must be set (> 0) when the scenario is used
         'initial_charge': 0.0, # [-] energy stored initially is not paid for (no cyclic condition in manual scenarios)
     },
 
+    # Size and initial charge of bes in the 'battery_energy_storage' scenario
+    # (used as scenario_battery_plus_thermal_energy_storage.storages;
+    # capacity_kWh_max of bes is only the optimiser's maximum):
     'battery_energy_storage_scenario': {
         'capacity_kWh': 1e4,
         'initial_charge': 0.0, # [-] energy stored initially is not paid for (no cyclic condition in manual scenarios)

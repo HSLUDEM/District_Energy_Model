@@ -14,10 +14,28 @@ Functions to obtain profiles for PV
 import pandas as pd
 import numpy as np
 
-NUM_GROUPS = 4 #number of different groups
+# Number of roof groups in the roof_data_per_com files:
+#   group 0:    existing PV installations
+#   groups 1-9: 3 irradiation classes x 3 roof-face sizes,
+#               group = 1 + 3*irradiation_class + size_class
+#               (irradiation: 1-3 low, 4-6 medium, 7-9 high;
+#                size within each class: small, medium, large)
+# Not every municipality contains every group; a missing group has no
+# columns in the data files and is treated as a group without potential.
+NUM_GROUPS = 10
+
+GROUPING_PREFIX = "per_group_combined_grouping" # column prefix in roof_data_per_com files
 
 
 EXISTING_EPPS_GROUP = 0 #Which of the groups is the group for existing solar installations?
+
+# Roof group that receives the existing rooftop solar thermal installations in
+# simulations (group 7 = high irradiation, small roof faces; see group numbering
+# above). The roof data contain no information on where existing solar thermal
+# collectors are; small, well-irradiated roof faces are the typical location.
+# If this group has no potential in a district, SolarThermalType falls back to
+# the group with the largest potential (see SolarThermalType).
+EXISTING_SOLARTHERMAL_GROUP = 7
 
 #THESE PARAMETERS MUST BE THE SAME AS IN existing_pv_electricity_production_plants.py
 EFFICIENCY_TO_USE = 0.18
@@ -87,12 +105,12 @@ def obtain_com_roof_profile(com_nr, efficiency_overall, paths):
         # the configured one (must not carry over to the following groups):
         efficiency = EFFICIENCY_TO_USE if group_number == EXISTING_EPPS_GROUP else efficiency_overall
 
-        if 'per_group_wintersum_grouping_group_'+str(group_number)+'_sumprofile' in pv_profiles.columns:
+        if GROUPING_PREFIX+'_group_'+str(group_number)+'_sumprofile' in pv_profiles.columns:
 
-            sumprofile = pv_profiles['per_group_wintersum_grouping_group_'+str(group_number)+'_sumprofile']
+            sumprofile = pv_profiles[GROUPING_PREFIX+'_group_'+str(group_number)+'_sumprofile']
 
-            energysum = pv_building_data['per_group_wintersum_grouping_group_'+str(group_number)+'_energysum'].sum()
-            areasum = pv_building_data['per_group_wintersum_grouping_group_'+str(group_number)+'_areasum'].sum()
+            energysum = pv_building_data[GROUPING_PREFIX+'_group_'+str(group_number)+'_energysum'].sum()
+            areasum = pv_building_data[GROUPING_PREFIX+'_group_'+str(group_number)+'_areasum'].sum()
 
         else:
             sumprofile = np.zeros(8760)
@@ -159,35 +177,45 @@ def obtain_custom_district_roof_profile(com_nrs,
         pv_building_data_loc = pv_building_data[pv_building_data.index.isin(egid_list)]
 
 
+        # Number of PCA components per group (= highest prefactor index + 1).
+        # Groups without any prefactor columns (e.g. group not present in this
+        # municipality) get 0 components.
         number_of_pcas_per_cat = [0 for i in range(NUM_GROUPS)]
         for s in pv_building_data_loc.columns:
             # print(s)
-            if 'pca_prefactor' in s:
+            if s.startswith(GROUPING_PREFIX+"_group_") and 'pca_prefactor' in s:
                 group = int(s.split("group_")[-1].split("_")[0])
                 prefn = int(s.split("prefactor_")[1])
 
-                if number_of_pcas_per_cat[group] < prefn:
-                    number_of_pcas_per_cat[group] = prefn
-        
-        for i in range(NUM_GROUPS):
-            number_of_pcas_per_cat[i] += 1
+                if group < NUM_GROUPS and number_of_pcas_per_cat[group] < prefn + 1:
+                    number_of_pcas_per_cat[group] = prefn + 1
 
         for group_number in range(NUM_GROUPS):
-            sumprofile = pv_profiles['per_group_wintersum_grouping_group_'+str(group_number)+'_sumprofile'] * 0.0
             areasum = 0
             energysum = 0
 
-            profiles = np.array([pv_profiles["per_group_wintersum_grouping_group_"+str(group_number)+"_pca_meanprofile"]]+
-                      [pv_profiles["per_group_wintersum_grouping_group_"+str(group_number)+"_pca_componentprofile_"+str(_)] 
+            if GROUPING_PREFIX+'_group_'+str(group_number)+'_sumprofile' not in pv_profiles.columns:
+                # Roof group not present in this municipality (no columns at
+                # all): no potential, as in obtain_com_roof_profile.
+                sumprofile = np.zeros(len(pv_profiles))
+                area_sums[group_number].append(areasum)
+                energy_sums[group_number].append(energysum)
+                group_profiles[group_number].append(sumprofile)
+                continue
+
+            sumprofile = pv_profiles[GROUPING_PREFIX+'_group_'+str(group_number)+'_sumprofile'] * 0.0
+
+            profiles = np.array([pv_profiles[GROUPING_PREFIX+"_group_"+str(group_number)+"_pca_meanprofile"]]+
+                      [pv_profiles[GROUPING_PREFIX+"_group_"+str(group_number)+"_pca_componentprofile_"+str(_)]
                       for _ in range(number_of_pcas_per_cat[group_number])])
 
             for i in range(len(pv_building_data_loc)):
                 line = pv_building_data_loc.iloc[i]
 
-                if line["per_group_wintersum_grouping_group_"+str(group_number)+"_energysum"] > 0:
+                if line[GROUPING_PREFIX+"_group_"+str(group_number)+"_energysum"] > 0:
 
                     prefs = np.array([1.0] 
-                                     + [line["per_group_wintersum_grouping_group_"
+                                     + [line[GROUPING_PREFIX+"_group_"
                                              +str(group_number)
                                              +"_pca_prefactor_"+str(_)] 
                                              for _ in range(number_of_pcas_per_cat[group_number])])
@@ -195,9 +223,9 @@ def obtain_custom_district_roof_profile(com_nrs,
                     profile_loc = np.abs(np.sum(prefs[:, np.newaxis] * profiles, axis = 0))
                     profile_loc = profile_loc/np.sum(profile_loc)
                     
-                    sumprofile += profile_loc * line["per_group_wintersum_grouping_group_"+str(group_number)+"_energysum"]
-                    areasum += line["per_group_wintersum_grouping_group_"+str(group_number)+"_areasum"]
-                    energysum += line["per_group_wintersum_grouping_group_"+str(group_number)+"_energysum"]
+                    sumprofile += profile_loc * line[GROUPING_PREFIX+"_group_"+str(group_number)+"_energysum"]
+                    areasum += line[GROUPING_PREFIX+"_group_"+str(group_number)+"_areasum"]
+                    energysum += line[GROUPING_PREFIX+"_group_"+str(group_number)+"_energysum"]
 
 
             area_sums[group_number].append(areasum)
