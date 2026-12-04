@@ -16,6 +16,7 @@ import warnings
 
 from district_energy_model import dem_costs, dem_techs
 from district_energy_model import dem_demand
+from district_energy_model import dem_mobility
 from district_energy_model import dem_hp_cop_calculation
 from district_energy_model import dem_helper
 from district_energy_model import dem_energy_balance as dem_eb
@@ -600,6 +601,8 @@ class DistrictEnergyModel:
         
         # Total electricity demand (hourly and annual):
         self.energy_demand.compute_d_e()
+        # A mobility-enabled base includes today's complete drive mix.
+        self.__configure_mobility(scen_techs)
         
         """--------------------------------------------------------------------
         Reset unmet demand:
@@ -757,9 +760,26 @@ class DistrictEnergyModel:
                 diff_sum_accepted = C.DIFF_SUM_ACC
                 )
         
-        dict_yr = dem_helper.create_dict_yr(df_base)
+        self.df_mobility_daily_base = dem_helper.create_mobility_daily_results(
+            self.energy_demand, self.supply, len(df_base))
+        dict_yr = dem_helper.create_dict_yr(df_base, self.energy_demand, self.supply)
         del df_interim
         return df_base, dict_yr
+
+    def __get_mobility_reference(self, scen_techs):
+        """Cache the unscaled references shared by baseline and traffic scenario."""
+        if scen_techs.get('mobility', {}).get('enabled', False) is not True:
+            return None
+        if not hasattr(self, '_mobility_reference'):
+            self._mobility_reference = dem_mobility.read_reference_profiles(
+                self.paths, self.com_nr, self.com_percent_2)
+        return self._mobility_reference
+
+    def __configure_mobility(self, scen_techs):
+        """Set up baseline traffic independently of the scenario switch."""
+        dem_scenarios.configure_mobility(
+            self.energy_demand, scen_techs, self.supply,
+            self.__get_mobility_reference(scen_techs))
 
     def __allocate_fuel_imports(self):
         """
@@ -848,6 +868,10 @@ class DistrictEnergyModel:
 
         techs_not_deployed = []
         for tech_name, tech_instance in list(self.tech_instances.items()): # iterate over a copy()
+            # Internal Calliope workaround, recreated below. It has no user
+            # configuration key and may already exist on a repeated scenario.
+            if tech_name == 'pile_of_berries':
+                continue
             if scen_techs[tech_name]['deployment']:
                 tech_instance.update_tech_properties(scen_techs[tech_name])
             elif scen_techs['optimisation']['enabled']:
@@ -1168,6 +1192,19 @@ class DistrictEnergyModel:
                 raise(Exception('Hydrogen is required for this tech list!'))        
         
         #----------------------------------------------------------------------
+        # Independent of demand-side heat/weather scenarios. Recalculate from
+        # the unscaled reference each time, never from a prior scenario's load.
+        dem_scenarios.scenario_traffic_electrification(
+            energy_demand=self.energy_demand,
+            scen_techs=scen_techs,
+            tech_instances=self.tech_instances,
+            supply=self.supply,
+            reference_profiles=self.__get_mobility_reference(scen_techs))
+        if scen_techs.get('mobility', {}).get('enabled', False):
+            dem_helper.update_df_results(
+                self.energy_demand, self.supply, self.building_inertia_flex,
+                self.tech_instances, df_scen)
+
         # Check overall energy balance:
         if self.toggle_energy_balance_tests:
             dem_eb.electricity_balance_test(
@@ -1396,20 +1433,6 @@ class DistrictEnergyModel:
                 self.tech_instances['solarthermal_rooftop'].set_power_up_for_replacement(power_up_for_replacement)
 
             
-            if scen_techs['demand_side']['ev_integration']:
-                print('\n demand_side')
-                self.energy_demand.compute_d_e_ev(
-                    ev_profiles_dir=self.ev_profiles_dir,
-                    ev_profile_cp_file=self.ev_profile_cp_file,
-                    ev_profile_fe_file=self.ev_profile_fe_file,
-                    ev_profile_pd_file=self.ev_profile_pd_file,
-                    ev_profile_pu_file=self.ev_profile_pu_file,                    
-                    ev_integration_factor=scen_techs['demand_side']['ev_integration_factor'],
-                    com_percent = self.com_percent_2,
-                    optimisation = scen_techs['optimisation']['enabled'],
-                    ev_flexibility = scen_techs['demand_side']['ev_flexibility'],
-                    )
-
             # Electricity demand for heating (hourly and annual):
             self.energy_demand.compute_d_e_h(self.tech_instances)
 
@@ -1885,7 +1908,9 @@ class DistrictEnergyModel:
         arg = df_scen.columns.argsort()
         df_scen = df_scen[df_scen.columns[arg]]
         
-        dict_yr_scen = dem_helper.create_dict_yr(df_scen)
+        self.df_mobility_daily_scen = dem_helper.create_mobility_daily_results(
+            self.energy_demand, self.supply, len(df_scen))
+        dict_yr_scen = dem_helper.create_dict_yr(df_scen, self.energy_demand, self.supply)
         
         #----------------------------------------------------------------------        
         self.scen_techs = scen_techs
@@ -2120,7 +2145,8 @@ class DistrictEnergyModel:
             List of optimisation results. Each items in the list is a dict
             containing the results of one optimisation. Data in this
             dict can be accessed via the following keys:'eps_n', 'df_scen',
-            'dict_yr_scen', 'dict_total_costs', 'df_capacities', 'scen_techs'
+            'df_mobility_daily', 'dict_yr_scen', 'dict_total_costs',
+            'df_capacities', 'scen_techs'
             (copy of scen_techs as used for this point), 'input_data'.
 
         """
@@ -2177,7 +2203,10 @@ class DistrictEnergyModel:
             
             point_results = {
                 'df_scen':df_scen,
-                'dict_yr_scen':dem_helper.create_dict_yr(df_scen),
+                'df_mobility_daily':dem_helper.create_mobility_daily_results(
+                    self.energy_demand, self.supply, len(df_scen)),
+                'dict_yr_scen':dem_helper.create_dict_yr(
+                    df_scen, self.energy_demand, self.supply),
                 'dict_total_costs':dict_total_costs,
                 'df_capacities':df_capacities,
                 # Copy, as scen_techs is changed for the following points
@@ -2320,6 +2349,8 @@ class DistrictEnergyModel:
             if self.scenario_generated == True:
                 dem_output.input_to_file(self.results_path, self.list_input_data)
                 dem_output.hourly_results_to_file(self.results_path, self.df_scen)
+                dem_output.mobility_daily_results_to_file(
+                    self.results_path, self.df_mobility_daily_scen)
                 dem_output.scen_techs_to_file(self.results_path, self.scen_techs_input)
                 dem_output.annual_results_to_file(self.results_path, self.dict_yr_scen)
                 dem_output.total_costs_to_file(self.results_path, self.dict_total_costs)
@@ -2333,6 +2364,10 @@ class DistrictEnergyModel:
             else:
                 return
         elif self.pareto_results_generated == True:
+            for index, result in enumerate(self.pareto_results):
+                dem_output.mobility_daily_results_to_file(
+                    self.results_path, result['df_mobility_daily'],
+                    filename=f'mobility_daily_results_pareto_{index}.csv')
             # Save results to pickle file:
             dem_helper.save_to_pickle(
                 obj=self.pareto_results,
@@ -2347,6 +2382,8 @@ class DistrictEnergyModel:
         elif self.scenario_generated == True:
             dem_output.input_to_file(self.results_path, self.list_input_data)
             dem_output.hourly_results_to_file(self.results_path, self.df_scen)
+            dem_output.mobility_daily_results_to_file(
+                self.results_path, self.df_mobility_daily_scen)
             dem_output.scen_techs_to_file(self.results_path, self.scen_techs_input)
             dem_output.annual_results_to_file(self.results_path, self.dict_yr_scen)
             dem_output.total_costs_to_file(self.results_path, self.dict_total_costs)
@@ -2361,6 +2398,11 @@ class DistrictEnergyModel:
             raise(Exception('No Scenario has been generated!'))
             
     def plot(self):
+        if (not (self.pareto_results_generated or self.pareto_results_loaded)
+                and self.scen_techs.get('mobility', {}).get('enabled', False)):
+            dem_output.plot_mobility_comparison(
+                self.df_base, self.df_scen, self.results_path,
+                self.df_mobility_daily_base, self.df_mobility_daily_scen)
         if self.pareto_results_generated or self.pareto_results_loaded:
             pareto_results=self.pareto_results
             self.dict_yr_scen = 0.0
@@ -2457,6 +2499,10 @@ class DistrictEnergyModel:
         
     def hourly_results(self):
         return self.df_scen
+
+    def mobility_daily_results(self):
+        """Daily traffic fuels and equivalent distances for the current scenario."""
+        return self.df_mobility_daily_scen.copy()
     
     def annual_results(self):
         return self.dict_yr_scen

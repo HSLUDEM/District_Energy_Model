@@ -128,6 +128,7 @@ class EnergyDemand:
     def __init__(self, paths, com_nr, com_nr_majority):
         
         self.paths = paths
+        self._mobility = None
                 
         # Properties:
         self.com_nr = com_nr
@@ -239,6 +240,8 @@ class EnergyDemand:
         df['d_h_flex_ll'] = self.get_d_h_flex_ll()
         df['d_h_flex_ul'] = self.get_d_h_flex_ul()
         df['d_h_s_flex_ll'] = self.get_d_h_s_flex_ll()
+        if self._mobility is not None:
+            self._mobility.update_df_results(df, self.get_d_e_ev())
         
         return df
     
@@ -258,6 +261,8 @@ class EnergyDemand:
         """
         
         n_hours = n_days*24
+        if self._mobility is not None:
+            self._mobility.reduce_timeframe(n_days)
         
         self._d_e = self._d_e[:n_hours]
         self._d_e_ev = self._d_e_ev[:n_hours]
@@ -514,107 +519,15 @@ class EnergyDemand:
         if self._d_e_yr == 0.0:
             raise Exception('Annual electricity demand is zero.')
             
-    def compute_d_e_ev(
-            self,
-            ev_profiles_dir,
-            ev_profile_cp_file,
-            ev_profile_fe_file,
-            ev_profile_pd_file,
-            ev_profile_pu_file,            
-            ev_integration_factor,
-            com_percent,
-            optimisation,
-            ev_flexibility,
-            ):
-        
-        # File paths:
-        cp_file_dir = ev_profiles_dir + ev_profile_cp_file
-        pd_file_dir = ev_profiles_dir + ev_profile_pd_file
-        pu_file_dir = ev_profiles_dir + ev_profile_pu_file
-        fe_file_dir = ev_profiles_dir + ev_profile_fe_file
-        
-        df_ev_cp_profile = pd.read_feather(cp_file_dir)
-        df_ev_pd_profile = pd.read_feather(pd_file_dir)
-        df_ev_pu_profile = pd.read_feather(pu_file_dir)
-        df_ev_fe_profile = pd.read_feather(fe_file_dir)
-        
-        ts_len = len(self.get_d_e())
-        n_days = int(ts_len/24.0)
-        
-        if len(com_percent) == 0:           
-            tmp_d_e_ev_cp = np.array(df_ev_cp_profile[self.com_nr])
-            tmp_d_e_ev_pd = np.array(df_ev_pd_profile[self.com_nr])
-            tmp_d_e_ev_pu = np.array(df_ev_pu_profile[self.com_nr])
-            tmp_f_e_ev_pot_dy = np.array(df_ev_fe_profile[self.com_nr])
-        
-        else:                       
-            profile_files = {
-                "CP": df_ev_cp_profile,
-                "PD": df_ev_pd_profile,
-                "PU": df_ev_pu_profile,
-                "FE": df_ev_fe_profile,
-            }
-            
-            for profile_name, profile in profile_files.items():
-                missing = com_percent.index.difference(profile.columns)
-            
-                if not missing.empty:
-                    raise KeyError(
-                        f"Municipalities missing from {profile_name} profile: "
-                        f"{missing.tolist()}"
-                    )
-            
-            df_ev_cp_profile = df_ev_cp_profile.loc[:, com_percent.index]
-            df_ev_pd_profile = df_ev_pd_profile.loc[:, com_percent.index]
-            df_ev_pu_profile = df_ev_pu_profile.loc[:, com_percent.index]
-            df_ev_fe_profile = df_ev_fe_profile.loc[:, com_percent.index]            
-            
-            tmp_d_e_ev_cp = np.array(df_ev_cp_profile.mul(com_percent).sum(axis = 1))
-            tmp_d_e_ev_pd = np.array(df_ev_pd_profile.mul(com_percent).sum(axis = 1))
-            tmp_d_e_ev_pu = np.array(df_ev_pu_profile.mul(com_percent).sum(axis = 1))
-            tmp_f_e_ev_pot_dy = np.array(df_ev_fe_profile.mul(com_percent).sum(axis = 1))
-            
-        tmp_d_e_ev_cp = tmp_d_e_ev_cp[:ts_len]
-        tmp_d_e_ev_pd = tmp_d_e_ev_pd[:ts_len]
-        tmp_d_e_ev_pu = tmp_d_e_ev_pu[:ts_len]
-        tmp_f_e_ev_pot_dy = tmp_f_e_ev_pot_dy[:n_days]
-        
-        # Set negative values to 0:
-        tmp_d_e_ev_cp[tmp_d_e_ev_cp < 0] = 0
-        tmp_d_e_ev_pd[tmp_d_e_ev_pd < 0] = 0
-        tmp_d_e_ev_pu[tmp_d_e_ev_pu < 0] = 0
-
-        if ev_integration_factor==100:
-            pass
-        elif not (0 <= ev_integration_factor <= 100):
-            msg = "demand_side.ev_integration_factor can not exceed 100% or be negative."
-            raise ValueError(msg)
-        else:
-            tmp_d_e_ev_cp = tmp_d_e_ev_cp*ev_integration_factor/100.0
-            tmp_d_e_ev_pd = tmp_d_e_ev_pd*ev_integration_factor/100.0
-            tmp_d_e_ev_pu = tmp_d_e_ev_pu*ev_integration_factor/100.0
-            tmp_f_e_ev_pot_dy = tmp_f_e_ev_pot_dy*ev_integration_factor/100.0
-            
-        self.update_d_e_ev_cp(tmp_d_e_ev_cp, n_days)
-        self.update_d_e_ev_pd(tmp_d_e_ev_pd)
-        self.update_d_e_ev_pu(tmp_d_e_ev_pu)
-        self.update_f_e_ev_pot_dy(tmp_f_e_ev_pot_dy)
-        
-        if ev_flexibility == False or optimisation == False:
-            self.update_d_e_ev(tmp_d_e_ev_cp)
-            
-        elif optimisation==True and ev_flexibility==True:
-            self.update_d_e_ev(tmp_d_e_ev_cp)  # This will be adapted in optimisation.
-        
-        tmp_d_e = self.get_d_e() + self.get_d_e_ev()
-        self.update_d_e(tmp_d_e)
-        
     # def update(self, var_name, var_data):
     #     # if len(var_data) != len(self.__dict__[var_name]):
     #     #     raise ValueError("d_e_updated must have the same length as " + var_name[1:] + "!")
             
     #     self.__dict__[var_name] = np.array(var_data)
             
+    def update_mobility(self, mobility):
+        self._mobility = mobility
+
     def update_d_e(self, d_e_updated):
         if len(d_e_updated) != len(self._d_e):
             raise ValueError("d_e_updated must have the same length as d_e!")
@@ -2128,6 +2041,9 @@ class EnergyDemand:
         if isinstance(var, (int, float, np.integer))==False:
             raise ValueError()
             
+    def get_mobility(self):
+        return self._mobility
+
     def get_d_e(self):
         self.len_test(self._d_e)
         return self._d_e
