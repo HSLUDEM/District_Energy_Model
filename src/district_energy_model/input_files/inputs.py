@@ -7,6 +7,55 @@ Created on Thu Mar 14 15:02:00 2024
 
 import numpy as np
 
+# -----------------------------------------------------------------------------
+# Mobility: source observations for automatic year-dependent defaults.
+# Source observations for the supported model years (retrieved 2026-12-04; 2024/2025 verified 2026-12-07).
+#
+# BFS: national passenger-car stock, reference date 30 September.
+# https://statistik.admin.ch/de/asset/36410753
+# https://disseminate.stats.swiss/rest/data/CH1.MFZ_IVS,DF_MFZ_1_TECH,1.0.0/_T._T._T.._T._T._T.A?startPeriod=2016&endPeriod=2025
+# Columns: PC, PH, DC, DH, HP, HD, EL (conventional/HEV petrol,
+# conventional/HEV diesel, petrol/diesel PHEV, BEV). Retain original counts;
+# gas and other unsupported drives are excluded. Both PHEV groups are assigned
+# to petrol by the DEM assumption. Historical FCEV are absorbed by normalising
+# the modelled groups, as in the future proportional redistribution.
+#
+# 2026: provisional BFS percentages, including HEV in petrol/diesel.
+# https://statistik.admin.ch/de/news/2026-0291
+#
+# Future: BFE (2023), Verstaendnis Ladeinfrastruktur 2050, original Excel
+# appendix, sheet Er_Szenarien, rows 15-18 (stock, NOT registrations),
+# columns 2030/2035/2040/2050. Published rounded millions of passenger cars.
+# https://pubdb.bfe.admin.ch/de/publication/download/11384
+# These are the original report's projections, not the later geo.admin dataset.
+# No rebasing of the forecast, interpolation, efficiency or mileage growth is
+# applied. Calculations and redistribution are implemented in dem_mobility.
+
+
+BFS_STOCK_COUNTS = {
+    # year: (PC, PH, DC, DH, HP, HD, EL)
+    2016: (3146810, 49309, 1291488, 3410, 5640, 584, 9222),
+    2017: (3124295, 56665, 1346954, 3543, 8445, 683, 12893),
+    2018: (3118299, 64885, 1379696, 3884, 12199, 780, 17363),
+    2019: (3106164, 78543, 1391346, 6349, 15658, 786, 26808),
+    2020: (3085927, 101916, 1381426, 11016, 24926, 836, 41457),
+    2021: (3052481, 145929, 1361830, 20858, 45309, 1363, 69775),
+    2022: (2998551, 189867, 1324032, 30461, 64232, 1816, 108112),
+    2023: (2955792, 241179, 1277347, 43031, 81450, 2162, 153673),
+    2024: (2903253, 304959, 1223915, 55760, 100166, 2679, 200803),
+    2025: (2838944, 381739, 1161746, 67459, 123636, 3094, 249832)
+}
+
+BFS_2026_PERCENT = {'petrol': 66.1, 'diesel': 24.0, 'bev': 6.4, 'phev_petrol': 3.2}
+
+BFE_FUTURE_STOCK_MILLIONS = {
+    # year: (ICE, PHEV, BEV, FCEV)
+    2030: (3.03, 0.56, 1.11, 0.02),
+    2035: (1.82, 0.66, 2.11, 0.06),
+    2040: (0.96, 0.48, 3.08, 0.12),
+    2050: (0.27, 0.10, 3.89, 0.23),
+}
+
 # Community:
 com_nr = 2762 # Allschwil (Switzerland)
 
@@ -934,17 +983,16 @@ scen_techs = {
         },
     
     'mobility': {
-        'enabled': False,  # Include the complete passenger-car balance, also in base.
+        'enabled': True,  # Include passenger cars in every run unless explicitly disabled.
         'ev_flexibility': True,  # Joint BEV and PHEV charging flexibility.
-        # Percent of equivalent vehicle-km. Four BFS 2026 categories normalised
-        # to 100%, excluding ~0.3% other vehicles. Assumption: all PHEV petrol.
-        'baseline_shares_percent': {
-            'petrol': 66.30, 'diesel': 24.07, 'bev': 6.42,
-            'phev_petrol': 3.21, 'phev_diesel': 0.0,
-        },
+        # Empty: national stock-based mix for self.simulation_year (BFS history,
+        # BFE 2023 forecast). See the source tables at the top of this file.
+        # A complete five-drive percentage dictionary overrides the year defaults.
+        'baseline_shares_percent': {},
         # BEV only. Remaining vehicle-km follow the relative non-BEV baseline mix.
         # Used only when scenarios.traffic_electrification is True.
-        'scenario_bev_share_percent': 100.0,
+        # None: retain the selected year's mix. Explicit 0..100 overrides BEV.
+        'scenario_bev_share_percent': None,
     },
 
     'demand_side':{ # only applies if ['scenarios]['demand_side'] == True
