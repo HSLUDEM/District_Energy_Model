@@ -384,37 +384,57 @@ def test_simulation_charges_district_heating_grid_expansion(run_dem):
 
 
 @requires_data
-def test_simulation_grid_expansion_in_category_order(run_dem):
-    # A7: with 'category_order' the expansion fills category 1 (nearest buildings) first, then 2
-    # 30 days (January): the peak of the simulated days is the annual peak, so the grid categories
-    # (annual peak) and the expansion (peak of the simulated days) do not depend on where the time
-    # series are cut (A10-A12).
+def test_simulation_grid_expansion_in_category_order(run_dem, monkeypatch):
+    # A7: with 'category_order' the peak output fills the existing grid (category 0) first, then
+    # the expansion categories 1, 2, 3 in this order (nearest buildings first), each up to its
+    # capacity, independent of their costs (Allschwil: cheapest is 2, then 3, then 1).
+    # The capacities of categories 1-3 are set to 50 %, 30 % and 100 % of the expansion (peak minus
+    # existing grid) so that 1 and 2 overflow and the rest lands in 3, whatever the computed
+    # capacities are (they depend on the heat demand and its peak/annual ratio). 30 days (January):
+    # the peak exceeds the existing grid.
+    from district_energy_model.techs.dem_tech_district_heating import DistrictHeating
+    split = DistrictHeating.compute_v_h_by_categories
+
+    def split_with_test_capacities(self):
+        expansion = float(np.max(self._v_h)) - self._kW_th_max_grid_categories[0]
+        self._kW_th_max_grid_categories = [self._kW_th_max_grid_categories[0],
+                                           0.5 * expansion, 0.3 * expansion, expansion]
+        split(self)
+
+    monkeypatch.setattr(DistrictHeating, 'compute_v_h_by_categories', split_with_test_capacities)
     model = run_dem(deep_update(_DH70, {'district_heating': {'simulation_grid_category_fill': 'category_order'}}),
                     days=30)
     dh, caps, inv, mnt, af = _dh_categories(model)
+    assert dh.num_dh_categories == 3
     expansion = dh.get_v_h().max() - caps[0]
-    cat1 = min(expansion, caps[1])
-    cat2 = expansion - cat1
-    assert cat1 > 0 and 0 < cat2 <= caps[2]  # Allschwil: category 1 full, rest in 2
-    assert [v.max() for v in dh.get_v_h_by_categories()] == pytest.approx([caps[0], cat1, cat2, 0.0], rel=1e-9)
+    assert expansion > 0
+    cheapest = sorted(range(1, 4), key=lambda i: inv[i] * af + mnt[i])
+    assert cheapest != [1, 2, 3]  # the fill order is not the cost order
+    expected = [caps[0], 0.5 * expansion, 0.3 * expansion, 0.2 * expansion]
+    assert [v.max() for v in dh.get_v_h_by_categories()] == pytest.approx(expected, rel=1e-9)
     capex, opex = _dh_grid_costs(model, 30)
-    assert capex == pytest.approx((inv[1] * cat1 + inv[2] * cat2) * af, rel=1e-9)
-    assert opex == pytest.approx(mnt[0] * caps[0] + mnt[1] * cat1 + mnt[2] * cat2, rel=1e-9)
+    assert capex == pytest.approx(sum(inv[i] * expected[i] for i in range(1, 4)) * af, rel=1e-9)
+    assert opex == pytest.approx(sum(mnt[i] * expected[i] for i in range(4)), rel=1e-9)
 
 
 @requires_data
-def test_district_heating_categories_use_future_heat_profile(run_dem):
-    # With total renovation, the DH grid category capacities are the renovated annual heat demands
-    # (space heating d_h_s_yr_future_renov_adjusted + hot water) times the peak/annual ratio of the
-    # heat demand profile. The categories were updated before the heat demand was recomputed, so
-    # the ratio came from the present-day profile (historic weather, before renovation).
+@pytest.mark.parametrize('total_renovation', [True, False])
+def test_district_heating_categories_use_future_heat_profile(run_dem, total_renovation):
+    # In the demand-side scenario, the DH grid category capacities are the future annual heat
+    # demands (space heating d_h_s_yr_future_renov_adjusted, the column compute_d_h_yr uses, + hot
+    # water) times the peak/annual ratio of the final (future) heat demand profile.
+    # With total renovation the categories were updated before the heat demand was recomputed, so
+    # the ratio came from the present-day profile (historic weather, before renovation); without
+    # total renovation they were not updated at all (present-day demands and ratio).
     # 365 days: the final get_d_h() is the full-year profile.
     model = run_dem(deep_update(CONST_TARIFF, {
         'scenarios': {'demand_side': True},
         'demand_side': {'simulation_year': {'type': 'future', 'future_year': 2050},
-                        'total_renovation': True}}), days=365)
+                        'total_renovation': total_renovation}}), days=365)
     ed, df = model.energy_demand, model.df_com_yr
     dh = model.tech_instances['district_heating']
+    if not total_renovation:  # the column is the future demand without renovation
+        assert (df['d_h_s_yr_future_renov_adjusted'].fillna(0) == df['d_h_s_yr_future'].fillna(0)).all()
     ratio = ed.get_d_h().max() / ed.get_d_h_yr()
     demand = df['d_h_s_yr_future_renov_adjusted'].fillna(0) + df['DHW_demand_estimation_kWh'].fillna(0)
     is_dh = df['Heating_System'] == 'v_h_dh'
@@ -423,7 +443,8 @@ def test_district_heating_categories_use_future_heat_profile(run_dem):
                                         for i in range(1, dh.num_dh_categories + 1)]
     assert energies[0] > 0
     assert dh._kW_th_max_grid_categories == pytest.approx([e * ratio for e in energies], rel=1e-9)
-    # The present-day ratio differs (Allschwil 2050: 0.000425 vs. 0.000470 1/h)
+    # The present-day ratio differs (Allschwil 2050: 0.000425 vs. 0.000470 1/h with and 0.000445
+    # 1/h without total renovation)
     today = run_dem(CONST_TARIFF, days=365).energy_demand
     assert today.get_d_h().max() / today.get_d_h_yr() != pytest.approx(ratio, rel=1e-2)
 
