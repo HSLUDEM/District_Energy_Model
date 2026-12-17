@@ -455,6 +455,47 @@ def test_invalid_grid_category_fill_raises(run_dem):
         run_dem({'district_heating': {'simulation_grid_category_fill': 'nearest'}}, days=1)
 
 
+class _HeatDemand:
+    # Stand-in for the energy demand instance (annual total and hourly profile).
+    def __init__(self, d_h_yr):
+        self.d_h_yr = d_h_yr
+
+    def get_d_h_yr(self):
+        return self.d_h_yr
+
+    def get_d_h(self):
+        return np.array([1.0, 2.0, 1.0]) * self.d_h_yr / 4  # peak/annual = 0.5
+
+
+def test_current_district_heating_share():
+    # demand_share_type 'fixed_current'/'min_current': share = heat demand of the buildings connected
+    # to DH today (category 0) / heat demand. A, B on DH renovate 100 -> 50, C, D keep 100; hot water 10.
+    import copy
+    from district_energy_model.input_files import inputs as inp
+    from district_energy_model.techs.dem_tech_district_heating import DistrictHeating
+    df = pd.DataFrame({'Heating_System': ['v_h_dh', 'v_h_dh', 'v_h_hp', 'v_h_gb'],
+                       'dh_distance_cat': [1, 1, 1, 2], 'avg_dh_connection_distance': [10.0] * 4,
+                       'space_heating_demand_estimation_kWh': [100.0] * 4,
+                       'renovated': [50.0, 50.0, 100.0, 100.0], 'DHW_demand_estimation_kWh': [10.0] * 4})
+    tech_dict = copy.deepcopy(inp.scen_techs['district_heating'])
+    shares = {}
+    for share_type in ['fixed_current', 'min_current', 'fixed']:
+        dh = DistrictHeating(tech_dict | {'demand_share_type': share_type, 'demand_share_val': 0.7},
+                             2762, df, None, _HeatDemand(440.0))
+        assert dh._current_demand_share_val == pytest.approx(0.5)  # today: 220 / 440
+        dh.update_district_heating_categories(df, _HeatDemand(340.0), 'renovated')
+        shares[share_type] = (dh.get_demand_share_type(), dh.get_demand_share_val())
+        # DH peak with the share = capacity of the existing network (category 0):
+        assert dh._kW_th_max_grid_categories[0] == pytest.approx(120 / 340 * 340 * 0.5)
+    assert shares == {'fixed_current': ('fixed', pytest.approx(120 / 340)),
+                      'min_current': ('min', pytest.approx(120 / 340)), 'fixed': ('fixed', 0.7)}
+    # grid_kW_th_max below the existing network: the share can't be delivered
+    dh = DistrictHeating(tech_dict | {'demand_share_type': 'fixed_current', 'grid_kW_th_max': 50.0},
+                         2762, df, None, _HeatDemand(440.0))
+    with pytest.raises(ValueError, match='grid_kW_th_max'):
+        dh.check_current_demand_share_feasibility()
+
+
 _TES_LEGACY = {'scenarios': {'pv_integration': True, 'thermal_energy_storage': True},
                'tes_decentralised': {'deployment': True},
                'thermal_energy_storage_scenario': {'capacity_kWh': 2e4, 'initial_charge': 0.2}}

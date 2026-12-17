@@ -815,3 +815,48 @@ def test_levelised_costs_without_custom_constraint_costs_are_calliope_values(run
     for carrier in ['heat', 'electricity']:
         assert costs['monetary'][f'{carrier}_tlc'] == pytest.approx(float(tlc.loc[carrier].loc['monetary']), rel=1e-9)
         assert costs['co2'][f'{carrier}_tlc'] == float(tlc.loc[carrier].loc['emissions_co2'])
+
+
+def _dh_current_share_run(run_dem, share_type, district=2762, extra=None, quiet=True):
+    cfg = {'simulation': {'district_number': district}, 'grid_supply': {'tariff_mode': 'const'}, 'scenarios': {'demand_side': True},
+           'demand_side': {'simulation_year': {'type': 'future', 'future_year': 2050}, 'total_renovation': True},
+           'district_heating': {'demand_share_type': share_type, **(extra or {})}, 'optimisation': OPT}
+    model = run_dem(cfg, days=7, quiet=quiet)  # 7 winter days (from 1 January)
+    df = model.hourly_results()
+    return model, model.tech_instances['district_heating'], df['v_h_dh'].to_numpy() / df['d_h'].to_numpy()
+
+
+@requires_data
+@requires_solver
+def test_district_heating_share_fixed_to_current_share(run_dem, capsys):
+    # 'fixed_current': DH supplies the share of the buildings connected today in every hour, within
+    # the existing network (no expansion).
+    model, dh, share = _dh_current_share_run(run_dem, 'fixed_current', quiet=False)
+    logged = [line for line in capsys.readouterr().out.splitlines() if 'District heating share (fixed_current)' in line]
+    s = dh.get_demand_share_val()
+    assert 0.05 < s < 0.5  # Allschwil 2050: 0.1136
+    assert float(logged[-1].split(':')[1].split()[0]) == pytest.approx(s, abs=1e-6)
+    np.testing.assert_allclose(share, s, rtol=1e-6)
+    hubs = dh.get_v_h_by_categories()
+    assert np.sum(hubs[0]) > 0
+    for i in range(1, 4):
+        assert np.abs(hubs[i]).max() == pytest.approx(0, abs=1e-3), i
+
+
+@requires_data
+@requires_solver
+def test_district_heating_share_at_least_current_share(run_dem):
+    # 'min_current' with cheap DH import: at least the current share in every hour.
+    model, dh, share = _dh_current_share_run(run_dem, 'min_current', extra={'tariff_CHFpkWh': 0.03})
+    assert dh.get_demand_share_type() == 'min'
+    assert (share >= dh.get_demand_share_val() * (1 - 1e-6)).all()
+
+
+@requires_data
+@requires_solver
+def test_current_district_heating_share_without_district_heating(run_dem):
+    # Kammersrohr has no buildings on DH: share 0, DH fixed to 0, feasible.
+    model, dh, share = _dh_current_share_run(run_dem, 'fixed_current', district=2549)
+    assert dh.get_demand_share_val() == 0.0
+    assert np.abs(model.hourly_results()['v_h_dh']).max() == pytest.approx(0, abs=1e-6)
+    assert model.annual_results()['d_h_unmet_yr'] == pytest.approx(0, abs=1)
