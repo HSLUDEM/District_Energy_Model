@@ -888,6 +888,13 @@ class DistrictEnergyModel:
                       "deployment = False (deployment is only relevant "
                       "for optimisation).")
 
+        if (scen_techs['district_heating']['demand_share_type']
+                in ('fixed_current', 'min_current')
+                and not scen_techs['optimisation']['enabled']):
+            print("\nWarning: district_heating.demand_share_type "
+                  f"'{scen_techs['district_heating']['demand_share_type']}' "
+                  "is only used by the optimisation (disabled).")
+
         #----------------------------------------------------------------------
         # Add additional techs for new scenario:
         
