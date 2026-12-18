@@ -383,8 +383,9 @@ class CalliopeOptimiser:
             self.dhn_share_val =\
                 self.tech_district_heating.get_demand_share_val()
             self.dhn_qty = self.tech_district_heating.get_dhn_qty()
-            if self.dhn_share_type == 'min' or self.dhn_share_type == 'max':
-                tmp_tot_share += self.dhn_share_val                
+            if self.dhn_share_type in ('fixed', 'min', 'max'):
+                tmp_tot_share += self.dhn_share_val
+            self.tech_district_heating.check_current_demand_share_feasibility()
         else:
             self.dhn_share_type = 'free'
             self.dhn_share_val = 0

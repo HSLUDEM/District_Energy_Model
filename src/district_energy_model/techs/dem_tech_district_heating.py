@@ -17,6 +17,14 @@ NUM_DH_CATEGORIES = 3 # includes category "already built", does not include cate
 GRID_CATEGORY_FILL_OPTIONS = ('category_order', 'cheapest_first')
 DEFAULT_GRID_CATEGORY_FILL = 'category_order'
 
+# Options for tech_dict['demand_share_type'] that use the current district
+# heating share (computed in update_district_heating_categories) instead of
+# tech_dict['demand_share_val'], and the constraint type they map to:
+CURRENT_DEMAND_SHARE_TYPES = {
+    'fixed_current': 'fixed',
+    'min_current': 'min',
+    }
+
 class DistrictHeating(TechCore):
     
     def __init__(self, tech_dict, com_nr, df_com_yr, df_meta, energy_demand):
@@ -201,6 +209,10 @@ class DistrictHeating(TechCore):
         #                  +[dh_new_categories_length[i+1]/(dh_new_categories_energy[i+1]*energy_to_power_conversion_factor) 
         #                      for i in range(self.num_dh_categories)])
 
+        # Capacity of the existing network (category 0) before the cap by
+        # grid_kW_th_max below (used by check_current_demand_share_feasibility):
+        self._kW_th_existing_network = kW_per_category[0]
+
         if self._grid_kW_th_max != 'inf':
             dists_kw_per_category = np.array([0]+[sum(kW_per_category[:i+1]) for i in range(len(kW_per_category))])
             dists_kw_per_category[dists_kw_per_category > self._grid_kW_th_max] = self._grid_kW_th_max
@@ -225,6 +237,46 @@ class DistrictHeating(TechCore):
                                                self._grid_kW_th_max-kW_per_category[0] 
                                                     if self._grid_kW_th_max != 'inf' 
                                                     else self._grid_kW_th_max]
+
+        # Current district heating share (used by demand_share_type
+        # 'fixed_current' and 'min_current'): heat demand of the buildings
+        # connected to DH today (the same quantity that sizes category 0, i.e.
+        # their renovated demand after the total renovation) divided by the
+        # annual heat demand used by the optimisation. The last call of this
+        # method sees the final heat demand (see dem.py), so the share is
+        # consistent with it. With a constant share in every hour, the DH peak
+        # is share * peak demand = capacity of category 0, i.e. today's network
+        # is filled exactly and needs no expansion (except with building
+        # inertia flexibility, whose demand peak can be higher).
+        d_h_yr = energy_demand.get_d_h_yr()
+        if d_h_yr > 0:
+            self._current_demand_share_val = (
+                dh_already_existing_share_energy / d_h_yr
+                )
+        else:
+            self._current_demand_share_val = 0.0
+
+        if self._demand_share_type in CURRENT_DEMAND_SHARE_TYPES:
+            print(
+                f"District heating share ({self._demand_share_type}): "
+                f"{self._current_demand_share_val:.6f} "
+                f"(heat demand of buildings connected to DH today "
+                f"{dh_already_existing_share_energy:.1f} kWh / "
+                f"d_h_yr {d_h_yr:.1f} kWh; space heating column "
+                f"'{column_name_for_heat_demand_space_heating}')"
+                )
+            # Sanity check: the column sums should equal d_h_yr:
+            column_sum = (
+                df_com_yr[column_name_for_heat_demand_space_heating].sum()
+                + df_com_yr['DHW_demand_estimation_kWh'].sum()
+                )
+            if abs(column_sum - d_h_yr) > 1e-6*max(abs(d_h_yr), 1.0):
+                print(
+                    "Warning: district heating share: heat demand from "
+                    f"column '{column_name_for_heat_demand_space_heating}' "
+                    f"plus hot water ({column_sum:.1f} kWh) differs from "
+                    f"d_h_yr ({d_h_yr:.1f} kWh)."
+                    )
 
         
     def update_tech_properties(self, tech_dict):
@@ -763,10 +815,41 @@ class DistrictHeating(TechCore):
         return self._v_co2
     
     def get_demand_share_type(self):
-        return self._demand_share_type
+        # 'fixed_current'/'min_current' are 'fixed'/'min' constraints with the
+        # current share (see update_district_heating_categories):
+        return CURRENT_DEMAND_SHARE_TYPES.get(
+            self._demand_share_type, self._demand_share_type
+            )
     
     def get_demand_share_val(self):
+        if self._demand_share_type in CURRENT_DEMAND_SHARE_TYPES:
+            return self._current_demand_share_val
         return self._demand_share_val
+
+    def check_current_demand_share_feasibility(self):
+        """
+        Raise an error if the current district heating share can't be
+        delivered because grid_kW_th_max is below the capacity of the existing
+        network (category 0, which grid_kW_th_max caps in
+        update_district_heating_categories). Only relevant for the
+        demand_share_type options 'fixed_current' and 'min_current'.
+        """
+        if (
+                self._demand_share_type in CURRENT_DEMAND_SHARE_TYPES
+                and self._grid_kW_th_max != 'inf'
+                and self._kW_th_existing_network
+                    > self._grid_kW_th_max*(1.0 + 1e-9)
+                ):
+            raise ValueError(
+                "district_heating: demand_share_type "
+                f"'{self._demand_share_type}' requires a district heating "
+                f"capacity of {self._kW_th_existing_network:.1f} kW (existing "
+                "network, i.e. current share times peak heat demand), but "
+                f"grid_kW_th_max is {self._grid_kW_th_max} kW. The share "
+                f"{self._current_demand_share_val:.6f} can't be delivered "
+                "(infeasible model). Increase grid_kW_th_max or use another "
+                "demand_share_type."
+                )
     
     def get_power_up_for_replacement(self):
         return self._power_up_for_replacement

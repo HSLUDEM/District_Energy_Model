@@ -199,7 +199,11 @@ scen_techs = {
     'district_heating':{ # dh
         'deployment':True,
         # 'deployment':False, # 
-        'demand_share_type':'free', # Constraint type in regard to what share of the demand will be supplied by district heating; options: 'fixed', 'min', 'max', 'free'
+        'demand_share_type':'free', # Constraint type in regard to what share of the demand will be supplied by district heating (in every timestep; optimisation only); options: 'fixed', 'min', 'max', 'free', 'fixed_current', 'min_current'
+            # 'fixed_current' / 'min_current': like 'fixed' / 'min', but with the current share of the municipality instead of demand_share_val (which is then ignored):
+            # heat demand (space heating + hot water) of the buildings connected to DH today (Heating_System 'v_h_dh'; renovated demand if total renovation is active)
+            # divided by the annual heat demand used in the optimisation. This is the demand that sizes the existing network (grid category 0), so 'fixed_current'
+            # fills today's network exactly (no grid expansion). Municipalities without DH get the share 0. Requires grid_kW_th_max >= capacity of the existing network.
         'demand_share_val':0.5, # [-] The value of the share of district heating; e.g. 0.5 for 50%; relevant for types 'fixed', 'min', or 'max'
         'import_kW_th_max':'inf', # Heat import capacity
         'grid_kW_th_max':'inf',

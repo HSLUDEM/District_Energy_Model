@@ -888,6 +888,13 @@ class DistrictEnergyModel:
                       "deployment = False (deployment is only relevant "
                       "for optimisation).")
 
+        if (scen_techs['district_heating']['demand_share_type']
+                in ('fixed_current', 'min_current')
+                and not scen_techs['optimisation']['enabled']):
+            print("\nWarning: district_heating.demand_share_type "
+                  f"'{scen_techs['district_heating']['demand_share_type']}' "
+                  "is only used by the optimisation (disabled).")
+
         #----------------------------------------------------------------------
         # Add additional techs for new scenario:
         
@@ -1333,14 +1340,6 @@ class DistrictEnergyModel:
                 )
 
 
-            # Update district heating price categories to new heat demands after renovations
-            if scen_techs['demand_side']['total_renovation']:
-                # self.yearly_heat_demand_col = 'd_h_s_yr_future_renov_adjusted'
-                self.tech_district_heating.update_district_heating_categories(
-                    self.df_com_yr, self.energy_demand, 
-                    post_renovation_sh_heat_demand_name
-                    )
-            
             # 'd_h_s_yr_future_renov_adjusted'
             
             self.energy_demand.compute_d_h_yr(
@@ -1354,6 +1353,19 @@ class DistrictEnergyModel:
                 com_name=self.com_name_,
                 com_nr_original=self.com_nr_majority,
                 weather_year=weather_year_,
+                )
+
+            # Update district heating price categories to the new heat demands (future
+            # weather, and total renovation if activated). Done with and without total
+            # renovation: post_renovation_sh_heat_demand_name is the space heating column
+            # used by compute_d_h_yr above (without total renovation it is a copy of
+            # d_h_s_yr_future). Must come after the heat demand recompute
+            # (compute_d_h_yr/compute_d_h_hr): the categories convert the annual heat
+            # demands into capacities with the peak/annual ratio of the heat demand
+            # profile, which must be the future one.
+            self.tech_district_heating.update_district_heating_categories(
+                self.df_com_yr, self.energy_demand,
+                post_renovation_sh_heat_demand_name
                 )
             
             # dem_hp_cop_calculation.calculateCOP_no_renov()
