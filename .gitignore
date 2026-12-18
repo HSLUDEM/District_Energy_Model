@@ -59,7 +59,7 @@ revised_data_root_dir/
 tests/__pycache__/
 tests/.pytest_cache/
 tests/tmp*/
-
+scenario_comparison
 
 # ignore content in data directory:
 # --------------------------------
