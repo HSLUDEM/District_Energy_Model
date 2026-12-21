@@ -5,6 +5,8 @@ Created on Wed Apr 10 16:00:15 2024
 @author: PascalVecsei
 """
 
+import os
+
 import numpy as np
 import pandas as pd
 
@@ -15,8 +17,15 @@ from district_energy_model.techs.dem_tech_core import TechCore
 # they export at the default tariff. National generation cannot be exported.
 # The Calliope techs of each technology are listed in
 # dem_calliope.GRID_EXPORT_TECH_MATCH. See doc/grid_export_tech_tariffs.md.
+# solar_pvrooftop_small / _medium / _large: rooftop PV of the roof groups
+# with small / medium / large roof faces (plant size classes of the feed-in
+# tariff, see doc/pv_rooftop_feed_in_tariffs.pdf); used instead of
+# solar_pvrooftop.
 TECH_TARIFF_TECHS = (
     'solar_pvrooftop',
+    'solar_pvrooftop_small',
+    'solar_pvrooftop_medium',
+    'solar_pvrooftop_large',
     'solar_pvalpine',
     'wind_power',
     'hydro_power',
@@ -35,7 +44,23 @@ TECH_TARIFF_ENTRY_KEYS = (
     'tariff_timeseries_filepath', # .feather or .npy, used with 'file'
     )
 
+# Keys of tech_tariffs that stand for a part of a DEM technology: the DEM
+# technology that must be deployed (all other keys are DEM technologies).
+TECH_TARIFF_PARTS = {
+    'solar_pvrooftop_small': 'solar_pvrooftop',
+    'solar_pvrooftop_medium': 'solar_pvrooftop',
+    'solar_pvrooftop_large': 'solar_pvrooftop',
+    }
+
 N_HOURS_YEAR = 365*24
+
+
+def get_tech_tariff_dem_tech(tech):
+    """
+    DEM technology of a key of grid_export -> tech_tariffs (e.g.
+    'solar_pvrooftop' for 'solar_pvrooftop_small').
+    """
+    return TECH_TARIFF_PARTS.get(tech, tech)
 
 
 def load_timeseries(mode, constant_value, filepath, description):
@@ -128,6 +153,18 @@ def check_tech_tariffs(tech_tariffs):
         else:
             raise ValueError(
                 f"{name}: unknown tariff_mode '{mode}'. Use 'const' or 'file'."
+                )
+
+    # A DEM technology and its parts cannot both have an own tariff (the
+    # export of the same generation would be limited twice):
+    for part, dem_tech in TECH_TARIFF_PARTS.items():
+        if part in tech_tariffs and dem_tech in tech_tariffs:
+            parts = [p for p in TECH_TARIFF_PARTS
+                     if TECH_TARIFF_PARTS[p] == dem_tech and p in tech_tariffs]
+            raise ValueError(
+                f"grid_export.tech_tariffs: '{dem_tech}' and {parts} are both "
+                f"set. Use either '{dem_tech}' (one tariff for all) or its "
+                "parts (one tariff each)."
                 )
     return dict(tech_tariffs)
 
@@ -249,14 +286,41 @@ class GridExport(TechCore):
 
         #Prices of technologies with own feed-in tariff:
         self._tech_tariff_timeseries = {
-            tech: load_timeseries(
-                entry.get('tariff_mode', 'const'),
-                entry.get('constant_tariff_CHFpkWh'),
-                entry.get('tariff_timeseries_filepath', ''),
-                f'electricity prices (grid_export.tech_tariffs.{tech})'
-                )
+            tech: self._load_tech_tariff(tech, entry)
             for tech, entry in self._tech_tariffs.items()
             }
+
+    def _load_tech_tariff(self, tech, entry):
+        """
+        Return the hourly feed-in tariff [CHF/kWh] of a technology with own
+        tariff (grid_export -> tech_tariffs -> tech). A relative
+        tariff_timeseries_filepath is relative to root_dir; the file must
+        contain at least 8760 values.
+        """
+        mode = entry.get('tariff_mode', 'const')
+        filepath = entry.get('tariff_timeseries_filepath', '')
+        name = f'grid_export.tech_tariffs.{tech}'
+        if mode == 'file':
+            root_dir = getattr(self.paths, 'root_dir', None)
+            if not os.path.isabs(filepath) and root_dir is not None:
+                filepath = os.path.join(root_dir, filepath)
+            if not os.path.isfile(filepath):
+                raise FileNotFoundError(
+                    f"{name}: tariff file not found: {filepath}. A relative "
+                    "tariff_timeseries_filepath is relative to root_dir."
+                    )
+        timeseries = load_timeseries(
+            mode,
+            entry.get('constant_tariff_CHFpkWh'),
+            filepath,
+            f'electricity prices ({name})'
+            )
+        if len(timeseries) < N_HOURS_YEAR:
+            raise ValueError(
+                f"{name}: the tariff file {filepath} has {len(timeseries)} "
+                f"values; {N_HOURS_YEAR} (one year, hourly) are required."
+                )
+        return np.asarray(timeseries, dtype=float)[:N_HOURS_YEAR]
 
     def initialise_zero(self, n_days):
         n_hours = n_days*24

@@ -377,7 +377,24 @@ scen_techs = {
             # 'solar_pvrooftop':{
             #     'tariff_mode':'const', # 'const' (default) or 'file'
             #     'constant_tariff_CHFpkWh':0.08, # [CHF/kWh]
-            #     'tariff_timeseries_filepath':'', # .feather or .npy (tariff_mode 'file')
+            #     'tariff_timeseries_filepath':'', # .feather or .npy with 8760 values (tariff_mode 'file'); a relative path is relative to root_dir
+            #     },
+            # Rooftop PV by plant size class instead of one tariff for all
+            # (roof groups with small / medium / large roof faces; existing
+            # PV: small), e.g. with the 2025 quarterly tariffs from
+            # DEM_pre_processing (pre_dem_pv_feed_in_tariffs.py; see
+            # doc/pv_rooftop_feed_in_tariffs.pdf):
+            # 'solar_pvrooftop_small':{ # < 30 kW
+            #     'tariff_mode':'file',
+            #     'tariff_timeseries_filepath':'data/electricity/pv_feed_in_tariff_2025_lt30kW.feather',
+            #     },
+            # 'solar_pvrooftop_medium':{ # 30 to < 150 kW
+            #     'tariff_mode':'file',
+            #     'tariff_timeseries_filepath':'data/electricity/pv_feed_in_tariff_2025_30to150kW.feather',
+            #     },
+            # 'solar_pvrooftop_large':{ # >= 150 kW
+            #     'tariff_mode':'file',
+            #     'tariff_timeseries_filepath':'data/electricity/pv_feed_in_tariff_2025_ge150kW.feather',
             #     },
             },
         },

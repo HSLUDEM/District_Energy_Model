@@ -24,6 +24,15 @@ import numpy as np
 # columns in the data files and is treated as a group without potential.
 NUM_GROUPS = 10
 
+# Roof-face sizes of groups 1-9 (size_class 0, 1, 2 in the numbering above).
+# They stand for the plant size classes of the PV feed-in tariff (grid_export
+# -> tech_tariffs -> solar_pvrooftop_small / _medium / _large: < 30 kW,
+# 30 to < 150 kW, >= 150 kW). Group 0 (existing installations) gets the
+# tariff of EXISTING_PV_ROOF_SIZE (most existing rooftop plants are below
+# 30 kW). See doc/pv_rooftop_feed_in_tariffs.pdf.
+ROOF_SIZES = ('small', 'medium', 'large')
+EXISTING_PV_ROOF_SIZE = 'small'
+
 GROUPING_PREFIX = "per_group_combined_grouping" # column prefix in roof_data_per_com files
 
 
@@ -40,6 +49,21 @@ EXISTING_SOLARTHERMAL_GROUP = 7
 #THESE PARAMETERS MUST BE THE SAME AS IN existing_pv_electricity_production_plants.py
 EFFICIENCY_TO_USE = 0.18
 BASE_IRRADIANCE = 1000.0
+
+def get_roof_group_size(group):
+    """
+    Roof-face size ('small', 'medium' or 'large', see ROOF_SIZES) of a
+    rooftop PV roof group: groups 1-9 by their size class, group 0
+    (existing installations) EXISTING_PV_ROOF_SIZE.
+    """
+    if group == EXISTING_EPPS_GROUP:
+        return EXISTING_PV_ROOF_SIZE
+    if not 1 <= group < NUM_GROUPS:
+        raise ValueError(
+            f"Unknown rooftop PV roof group {group} (groups 0 to "
+            f"{NUM_GROUPS - 1})."
+            )
+    return ROOF_SIZES[(group - 1) % 3]
 
 def obtain_com_pvalpine_profile(com_nr, paths):
 
