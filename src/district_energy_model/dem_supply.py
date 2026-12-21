@@ -630,6 +630,12 @@ class Supply(TechCore):
         self.len_test(self._m_diesel_l)
         return self._m_diesel_l
 
+    def get_petrol_price_CHFpl(self):
+        return self.supply_tech_dict['petrol_price_CHFpl']
+
+    def get_diesel_price_CHFpl(self):
+        return self.supply_tech_dict['diesel_price_CHFpl']
+
 
 # sirnach_wet.to_frame(sirnach_wet, 'wet_biomass')
 # sirnach_wood = get_s_h('wood', 4761, file_path)

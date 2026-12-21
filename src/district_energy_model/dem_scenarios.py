@@ -21,7 +21,7 @@ from district_energy_model import dem_constants as C
 from district_energy_model import dem_mobility
 
 def configure_mobility(energy_demand, scen_techs, supply, reference_profiles,
-                       scenario=False):
+                       scenario=False, simulation_year=None):
     """Apply baseline or scenario traffic using the shared mobility calculations."""
     legacy_ev_keys = {'ev_integration', 'ev_integration_factor', 'ev_flexibility'}
     obsolete = legacy_ev_keys.intersection(scen_techs.get('demand_side', {}))
@@ -51,16 +51,22 @@ def configure_mobility(energy_demand, scen_techs, supply, reference_profiles,
             energy_demand.compute_d_e()
         supply.update_mobility(None)
         return
-    dem_mobility.validate_shares(config['baseline_shares_percent'])
+    baseline_shares = config.get('baseline_shares_percent')
+    if baseline_shares is None or baseline_shares == {}:
+        baseline_shares = dem_mobility.default_shares_for_year(
+            C.CURRENT_YEAR if simulation_year is None else simulation_year)
+    dem_mobility.validate_shares(baseline_shares)
     if 'scenario_shares_percent' in config:
         raise ValueError('Replace mobility.scenario_shares_percent with '
                          'mobility.scenario_bev_share_percent.')
-    scenario_shares = dem_mobility.shares_from_bev_percent(
-        config['scenario_bev_share_percent'], config['baseline_shares_percent'])
+    target_bev_share = config.get('scenario_bev_share_percent')
+    scenario_shares = (baseline_shares if target_bev_share is None else
+                       dem_mobility.shares_from_bev_percent(
+                           target_bev_share, baseline_shares))
     if not isinstance(config['ev_flexibility'], bool):
         raise ValueError('mobility.ev_flexibility must be a boolean.')
     shares = (scenario_shares if scenario and active_scenario
-              else config['baseline_shares_percent'])
+              else baseline_shares)
     n = len(energy_demand.get_d_e())
     mobility = dem_mobility.MobilityDemand(
         reference_profiles, shares, scen_techs['supply'], n)
@@ -77,7 +83,7 @@ def configure_mobility(energy_demand, scen_techs, supply, reference_profiles,
 
 
 def scenario_traffic_electrification(energy_demand, scen_techs, tech_instances,
-                                     supply, reference_profiles):
+                                     supply, reference_profiles, simulation_year=None):
     """Apply the traffic scenario and refresh its electricity supply balance.
 
     When traffic_electrification is off, retain the baseline drive mix.
@@ -85,7 +91,7 @@ def scenario_traffic_electrification(energy_demand, scen_techs, tech_instances,
     """
     had_mobility = energy_demand.get_mobility() is not None
     configure_mobility(energy_demand, scen_techs, supply, reference_profiles,
-                       scenario=True)
+                       scenario=True, simulation_year=simulation_year)
     # Removing a previous mobility demand also changes the electricity balance.
     if scen_techs.get('mobility', {}).get('enabled', False) or had_mobility:
         dem_eb.get_local_electricity_mix(energy_demand, tech_instances)
