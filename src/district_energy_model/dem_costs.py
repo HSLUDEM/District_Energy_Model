@@ -7,6 +7,37 @@ Created on Thu Mar  7 14:12:26 2024
 import warnings
 import district_energy_model.dem_constants as C
 import numpy as np
+from numbers import Real
+
+
+def calculate_mobility_fuel_costs(supply):
+    """Fixed petrol/diesel costs [CHF] over the already selected period.
+
+    PHEV fuel is included in the supplied litres. Charging electricity is paid
+    through the electricity system. Do not annualise or scale these sums again.
+    A missing price is allowed only when that fuel has zero demand, preserving
+    compatibility with older custom inputs when mobility is disabled/all BEV.
+    """
+    costs = {}
+    for fuel in ('petrol', 'diesel'):
+        litres = np.asarray(getattr(supply, f'get_m_{fuel}_l')(), dtype=float)
+        if (litres.ndim != 1 or not np.isfinite(litres).all()
+                or (litres < 0).any()):
+            raise ValueError(f'Mobility {fuel} quantities must be finite, non-negative litres.')
+        quantity = float(litres.sum())
+        key = f'{fuel}_price_CHFpl'
+        if key not in supply.supply_tech_dict and quantity == 0:
+            costs[fuel] = 0.0
+            continue
+        if key not in supply.supply_tech_dict:
+            raise ValueError(f'supply.{key} is required for positive mobility fuel demand.')
+        price = getattr(supply, f'get_{fuel}_price_CHFpl')()
+        if (isinstance(price, bool) or not isinstance(price, Real)
+                or not np.isfinite(price) or price < 0):
+            raise ValueError(f'supply.{key} must be a finite, non-negative CHF/L price.')
+        costs[fuel] = quantity * float(price)
+    costs['mobility_fuels'] = costs['petrol'] + costs['diesel']
+    return costs
 
 def annuity_factor(lifetime_years, interest_rate=0.025):
     """
@@ -78,9 +109,8 @@ def calculate_total_annual_costs(tech_instances, number_of_days, supply, debug=F
     """
     Calculate total annualized monetary costs for all modeled technologies.
 
-    The function aggregates technology costs into heat, electricity, and
-    storage categories, then computes total levelized costs for heat and
-    electricity based on total generated energy.
+    The function aggregates technology and resource costs for the modeled
+    period, including fixed passenger-car petrol and diesel costs.
 
     Parameters
     ----------
@@ -104,8 +134,11 @@ def calculate_total_annual_costs(tech_instances, number_of_days, supply, debug=F
     dict
         Dictionary with aggregated monetary cost indicators:
         {
-            "total": total_annual_costs, 
-            "levelized_cost_of_energy": levelized_cost_of_energy
+            "energy_system": costs excluding passenger-car fuels,
+            "petrol": passenger-car petrol costs,
+            "diesel": passenger-car diesel costs,
+            "mobility_fuels": petrol plus diesel costs,
+            "total": energy_system plus mobility_fuels
         }
     
     dict 
@@ -119,6 +152,7 @@ def calculate_total_annual_costs(tech_instances, number_of_days, supply, debug=F
     - maintenance / OPEX
     - energy costs
     - energy revenues
+    - passenger-car fuel costs, including PHEV fuel (actual period litres)
 
 
     Special cases in current implementation:
@@ -128,8 +162,8 @@ def calculate_total_annual_costs(tech_instances, number_of_days, supply, debug=F
     - "national_generation" excludes CAPEX, maintenance, and revenue calculation
       (only energy costs of the used national generation)
 
-    Important assumptions / limitations:
-    - division by zero may occur if no heat and electricity is generated
+    Passenger-car fuel costs are separate from heat/electricity production
+    costs. Charging electricity is already included in the electricity system.
 
     """
     total_annual_costs = 0
@@ -253,7 +287,14 @@ def calculate_total_annual_costs(tech_instances, number_of_days, supply, debug=F
     # heat_tlc = total_annual_costs/total_heat_generation
         
    
-    return {"total": total_annual_costs}, cost_breakdown
+    # Transport fuels are fixed operating costs, separate from heat/electricity
+    # production costs. The litres already cover the modelled period.
+    fuel_costs = calculate_mobility_fuel_costs(supply)
+    cost_breakdown['petrol'] = fuel_costs['petrol']
+    cost_breakdown['diesel'] = fuel_costs['diesel']
+    return {"energy_system": total_annual_costs,
+            **fuel_costs,
+            "total": total_annual_costs + fuel_costs['mobility_fuels']}, cost_breakdown
 
 
 # def calculate_levelized_cost_of_energy(tech_instances, number_of_days):

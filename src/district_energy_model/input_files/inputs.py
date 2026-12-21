@@ -1114,7 +1114,13 @@ scen_techs = {
         # https://pubdb.bfe.admin.ch/de/publication/download/12224#page=27
         'co2_petrol_upstream_kgpl': 0.461,
         'co2_diesel_upstream_kgpl': 0.437,
-        # Traffic fuel costs and vehicle manufacturing are outside version 1.
+        # Swiss retail annual means 2025, excluding 8.1% VAT. Other duties remain.
+        # BFS sheet 'Jahr - Annee', 2025 row, columns X (95) and Z (diesel).
+        # Constant reference-year prices; override for other price assumptions.
+        # VAT rate: https://www.estv.admin.ch/de/mwst-steuersaetze-schweiz
+        'petrol_price_CHFpl': 1.70 / 1.081,  # [CHF/L] BFS 2025: 1.70 incl. VAT https://statistik.admin.ch/de/asset/37071053
+        'diesel_price_CHFpl': 1.80 / 1.081,  # [CHF/L] BFS 2025: 1.80 incl. VAT https://statistik.admin.ch/de/asset/37071053
+        # Vehicle manufacturing remains outside the mobility balance.
         
         #Oil
         'hv_oil_MJpkg':hv_oil, # [MJ/kg] Heating value (lower) of oil

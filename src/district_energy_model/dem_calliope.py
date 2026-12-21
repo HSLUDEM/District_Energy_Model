@@ -29,6 +29,7 @@ import numpy as np
 
 from district_energy_model import dem_calliope_cc
 from district_energy_model import dem_constants as C
+from district_energy_model import dem_costs
 from district_energy_model.techs.dem_tech_grid_export import TECH_TARIFF_TECHS
 
 # Calliope techs whose electricity production belongs to a DEM technology
@@ -134,6 +135,7 @@ class CalliopeOptimiser:
         # Prescribed traffic fuels do not affect dispatch. Include their constant
         # emissions in reported objectives and in systemwide epsilon caps.
         self.fixed_mobility_co2 = supply.get_mobility_co2()
+        self.fixed_mobility_costs = dem_costs.calculate_mobility_fuel_costs(supply)
         self.unmet_demand_penalty = 0.0 # penalty for unmet demand and unused supply in the objective (set by run_optimisation())
         self.dhn_share_type = False
         self.dhn_share_val = 0.0
@@ -2418,6 +2420,14 @@ class CalliopeOptimiser:
         elif abs(dict_total_costs['monetary']['total']) > 1e-9:
             warnings.warn("Calliope monetary cost sum is zero; monetary tlc "
                           "values do not include custom-constraint costs.")
+
+        # Recover energy-system costs and scale heat/electricity TLC before
+        # adding transport fuel costs. Fuels must not raise production TLC.
+        dict_total_costs['monetary']['energy_system'] = dict_total_costs['monetary']['total']
+        dict_total_costs['monetary'].update(self.fixed_mobility_costs)
+        dict_total_costs['monetary']['total'] += self.fixed_mobility_costs['mobility_fuels']
+        dict_total_costs['objective']['total'] += (
+            objective_monetary * self.fixed_mobility_costs['mobility_fuels'])
 
         # Add the fixed traffic term only after recovering monetary costs from
         # the solver objective, which contains the dispatch-dependent part.
