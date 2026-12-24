@@ -1,0 +1,621 @@
+% Feed-in tariffs of rooftop PV by plant size: method and implementation.
+% Build: tectonic pv_rooftop_feed_in_tariffs.tex  (or pdflatex, twice)
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[a4paper,margin=25mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{textcomp}
+\usepackage{fancyhdr}
+\usepackage{chngcntr}
+\usepackage{tocloft}
+\setlength{\cftsecnumwidth}{2.6em}
+\usepackage[hidelinks]{hyperref}
+
+\setlist{itemsep=2pt,topsep=4pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\emergencystretch=3em
+
+% Inline code (underscores allowed, line breaks after _ / . -):
+\usepackage{url}
+\def\UrlBreaks{\do\_\do\/\do\.\do\-}
+\DeclareUrlCommand\code{\urlstyle{tt}}
+% Code in headings (no line breaks):
+\newcommand{\codeh}[1]{\texttt{\detokenize{#1}}}
+
+\lstset{
+  basicstyle=\ttfamily\scriptsize,
+  columns=fullflexible,
+  keepspaces=true,
+  frame=single,
+  rulecolor=\color{black!30},
+  backgroundcolor=\color{black!3},
+  xleftmargin=2pt,
+  xrightmargin=2pt,
+  breaklines=true,
+  upquote=true,
+}
+
+% Parts A and B, sections A1, A2, ... (numbering restarts in each part):
+\renewcommand{\thepart}{\Alph{part}}
+\counterwithin*{section}{part}
+\renewcommand{\thesection}{\thepart\arabic{section}}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyfoot[L]{\small Feed-in tariffs of rooftop PV by plant size}
+\fancyfoot[R]{\small\thepage}
+\renewcommand{\headrulewidth}{0pt}
+
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+
+\title{Feed-in tariffs of rooftop PV by plant size}
+\author{DEM and DEM pre-processing}
+\date{23 December 2026}
+
+\begin{document}
+\maketitle
+\thispagestyle{fancy}
+
+\noindent Part~\ref{part:method} describes the method. Part~\ref{part:impl}
+describes the implementation in the code.
+
+\tableofcontents
+\clearpage
+
+% =============================================================================
+\part{Method}\label{part:method}
+% =============================================================================
+
+\section{Purpose}
+
+Until now, DEM paid one feed-in tariff for all exported rooftop PV
+electricity: either the default tariff of \code{grid_export} or one constant
+tariff for \code{solar_pvrooftop}. In Switzerland, the remuneration depends on
+the quarter of the year and, through the minimum remuneration, on the size of
+the plant.
+
+The method below gives DEM an \textbf{hourly feed-in tariff for each of three
+plant size classes} (\(<30\)~kW, 30 to \(<150\)~kW, \(\geq 150\)~kW). It is
+based on the quarterly reference market prices of PV for 2025 and on the
+minimum remuneration in force since 1~January~2026.
+
+\section{Remuneration of PV electricity in Switzerland}\label{sec:rules}
+
+\paragraph{Purchase and remuneration obligation (Art.~15 EnG).}
+The network operator must take over renewable electricity fed into its grid
+and pay for it. If operator and producer do not agree on a price, the
+nationally harmonised price applies.
+\begin{itemize}
+  \item \textbf{2026:} the harmonised price is the \textbf{quarterly reference
+    market price} of the technology (Art.~15 EnFV).
+  \item \textbf{From 1 January 2027:} the harmonised price is the
+    \textbf{quarter-hourly market price} (day-ahead price for Switzerland).
+    Existing plants without a smart meter keep the quarterly reference market
+    price until a smart meter is installed, at the latest until
+    31~December~2027.
+\end{itemize}
+
+\paragraph{Reference market price of PV (Art.~15 EnFV).}
+The Swiss Federal Office of Energy (BFE) computes it as the mean of the Swiss
+day-ahead prices, weighted with the actual quarter-hourly feed-in of the
+load-profile-metered PV plants:
+\begin{equation}
+  \mathrm{RMP}(q) = \frac{\sum_{t \in q} p(t)\, E(t)}{\sum_{t \in q} E(t)}
+\end{equation}
+with \(t\) the quarter hours of quarter \(q\), \(p(t)\) the day-ahead price of
+EPEX Spot for the market area Switzerland (CHF/MWh) and \(E(t)\) the net
+feed-in of the metered PV plants (Pronovo load profiles). Prices exclude VAT.
+The BFE publishes them by the 10th working day after the end of the quarter.
+
+\paragraph{Minimum remuneration (Art.~15 Abs.~1\textsuperscript{bis} EnG,
+Art.~12a EnV).}
+For plants below 150~kW, the Federal Council sets a minimum remuneration. If
+the reference market price is below it, the producer gets the difference. The
+tariff paid in quarter \(q\) to a plant of size class \(c\) is therefore
+\begin{equation}
+  \tau(q, c) = \max\bigl(\mathrm{RMP}(q),\, M(c)\bigr).
+\end{equation}
+
+\begin{table}[h]
+\centering
+\begin{tabularx}{\linewidth}{L l}
+\toprule
+Plant size (module power) & Minimum \(M\) [Rp./kWh] \\
+\midrule
+\(<30\)~kW, with or without self-consumption & 6.00 \\
+30 to \(<150\)~kW, with self-consumption & 6.00 for the first 30~kW, 0.00
+  above, i.e.\ \(180/P\) \\
+30 to \(<150\)~kW, without self-consumption & 6.20 \\
+\(\geq 150\)~kW & none \\
+\bottomrule
+\end{tabularx}
+\caption{Minimum remuneration of PV since 1 January 2026. \(180/P\) gives
+6.0~Rp./kWh at 30~kW and 1.2~Rp./kWh at 150~kW.}
+\label{tab:minimum}
+\end{table}
+
+\begin{itemize}
+  \item \textbf{Guarantees of origin (HKN)} are paid on top by some
+    operators, but there is no obligation. They are not included.
+  \item \textbf{Political status:} the Federal Council proposed abolishing
+    the minimum remuneration (October 2026); the Council of States voted to
+    keep it (December 2026). The decision of the National Council is open.
+  \item \textbf{Sources of the minimum values:} BFE, \emph{Berechnung der
+    Marktpreise nach Art.~12 EnV, sowie der Referenz-Marktpreise nach Art.~15
+    und Art.~30a\textsuperscript{quinquies} EnFV} (2~December 2026) for the
+    rule (minimum below 150~kW, difference paid); the values in
+    Table~\ref{tab:minimum} from the 2026 tariff sheet of a network operator
+    (Repower) and the specialist press. The legal text of Art.~12a EnV was
+    not available.
+\end{itemize}
+
+\section{Data and assumptions}\label{sec:data}
+
+\paragraph{Reference market prices 2025.}
+BFE, \emph{Referenz-Marktpreise gem\"ass Art.~15 EnFV -- Q3.2023 -- Q4.2025}
+(9~March 2026), table for photovoltaics, quarterly prices
+(Table~\ref{tab:rmp}).
+
+\begin{table}[h]
+\centering
+\begin{tabular}{lrrrr}
+\toprule
+ & Q1 & Q2 & Q3 & Q4 \\
+\midrule
+CHF/MWh & 103.80 & 27.59 & 57.31 & 95.08 \\
+Rp./kWh & 10.380 & 2.759 & 5.731 & 9.508 \\
+\bottomrule
+\end{tabular}
+\caption{Reference market price of PV, 2025.}
+\label{tab:rmp}
+\end{table}
+
+\paragraph{Combination of years.}
+The minimum remuneration did not exist in 2025. The tariff therefore combines
+the 2025 prices with the 2026 rules. It is a constructed tariff for scenarios,
+not the tariff that was paid in 2025.
+
+\paragraph{Self-consumption.}
+DEM rooftop PV supplies the buildings of the district first. For the class
+30 to \(<150\)~kW, the rule \textbf{with self-consumption} (\(180/P\)) is used.
+
+\paragraph{Size classes in DEM.}
+The DEM roof data group roof faces into 3 irradiation classes \(\times\)
+3 roof-face sizes (small, medium, large; groups 1--9) and one group for faces
+with existing PV (group 0). The roof-face sizes stand for the plant size
+classes (Table~\ref{tab:classes}).
+
+\begin{table}[h]
+\centering
+\begin{tabularx}{\linewidth}{L l l}
+\toprule
+DEM roof-face size & Plant size class & Tariff key in DEM \\
+\midrule
+small (groups 1, 4, 7) and existing PV (group 0) & \(<30\)~kW &
+  \code{solar_pvrooftop_small} \\
+medium (groups 2, 5, 8) & 30 to \(<150\)~kW & \code{solar_pvrooftop_medium} \\
+large (groups 3, 6, 9) & \(\geq 150\)~kW & \code{solar_pvrooftop_large} \\
+\bottomrule
+\end{tabularx}
+\caption{Assignment of the DEM roof groups to the plant size classes.}
+\label{tab:classes}
+\end{table}
+
+Existing PV gets the tariff of the class \(<30\)~kW, because most existing
+rooftop plants are small. In the roof data of the 13 test municipalities used
+during development, the median useful area of the existing-PV faces per
+building is 89~m\textsuperscript{2}, about 16~kWp.
+
+\section{Minimum of the class 30 to \texorpdfstring{\(<150\)}{<150} kW}
+\label{sec:representative}
+
+The rule \(180/P\) depends on the plant size \(P\), but DEM uses one tariff
+for the whole class. The class gets the \textbf{mean of \(180/P\) over its
+buildings, weighted with their PV potential}:
+\begin{equation}
+  M(\text{30--150}) = \frac{\sum_b E_b \cdot 180 / P_b}{\sum_b E_b},
+  \qquad b:\ 30 \leq P_b < 150~\text{kW},
+\end{equation}
+\begin{equation}
+  P_b = 0.18~\text{kWp/m}^2 \cdot A_b ,
+\end{equation}
+with \(A_b\) the useful roof area of building \(b\) and \(E_b\) its annual PV
+potential (both over groups 1--9).
+\begin{itemize}
+  \item \textbf{One building is one plant.} All its roof faces without
+    existing PV are counted together.
+  \item \textbf{Module power per area.} 0.18~kWp/m\textsuperscript{2}
+    corresponds to the efficiency of 18\,\% at 1~kW/m\textsuperscript{2}
+    that DEM uses for the roof potential.
+  \item \textbf{Data.} The roof data of all \textbf{2,114 municipalities} of
+    the DEM data package (v0.2.0-dev0, \code{tech_solar_pv/roof_data_per_com}):
+    1,719,727 buildings with PV potential, of which 444,908 have 30 to
+    \(<150\)~kW. Their potential-weighted mean size is 66.7~kW (median
+    45.7~kW).
+\end{itemize}
+
+\textbf{Result: \(M(\text{30--150}) = 3.289\)~Rp./kWh.}
+A first computation with the 13 test municipalities had given 3.34~Rp./kWh.
+
+\section{Resulting tariffs}\label{sec:tariffs}
+
+\begin{table}[h]
+\centering
+\begin{tabular}{lrrrrr}
+\toprule
+Plant size class & Q1 & Q2 & Q3 & Q4 & Mean of the hours \\
+\midrule
+\(<30\)~kW & 10.380 & \textbf{6.000} & \textbf{6.000} & 9.508 & 7.964 \\
+30 to \(<150\)~kW & 10.380 & \textbf{3.289} & 5.731 & 9.508 & 7.220 \\
+\(\geq 150\)~kW & 10.380 & 2.759 & 5.731 & 9.508 & 7.088 \\
+\bottomrule
+\end{tabular}
+\caption{Feed-in tariff [Rp./kWh, excl.\ VAT, without HKN]. Bold: the
+minimum remuneration applies.}
+\label{tab:tariffs}
+\end{table}
+
+\paragraph{Hourly series.}
+Each class gets 8760 hourly values. Hour \(h\) has the tariff of the quarter
+of its day in a year of 365 days (Table~\ref{tab:hours}). DEM time series
+follow the standard year, which starts a few days after 1~January. The
+quarter limits are not shifted for this; the error is 2--3 days at each
+limit.
+
+\begin{table}[h]
+\centering
+\begin{tabular}{lrl}
+\toprule
+Quarter & Days & Hours (index from 0) \\
+\midrule
+Q1 & 90 & 0--2159 \\
+Q2 & 91 & 2160--4343 \\
+Q3 & 92 & 4344--6551 \\
+Q4 & 92 & 6552--8759 \\
+\bottomrule
+\end{tabular}
+\caption{Quarters in the hourly series.}
+\label{tab:hours}
+\end{table}
+
+\section{How well the roof-face sizes stand for the plant sizes}
+\label{sec:check}
+
+The roof-face sizes describe single roof faces; the tariff classes describe
+whole plants. The limits of the roof-face sizes are not documented in the
+code. In the roof data of the 13 test municipalities, the smallest
+per-building areas of the medium and large groups are 50.5 and
+276.6~m\textsuperscript{2}. This suggests limits of about 50 and
+275~m\textsuperscript{2} useful area per face (about 9 and 50~kWp).
+
+To check the assignment, each building was put into a plant size class by its
+total area (one building = one plant, as in Section~\ref{sec:representative}).
+Table~\ref{tab:shares} shows where the PV potential of each roof-face size
+lies, for all 2,114 municipalities.
+
+\begin{table}[h]
+\centering
+\begin{tabular}{lrrr}
+\toprule
+Roof-face size & \(<30\)~kW & 30 to \(<150\)~kW & \(\geq 150\)~kW \\
+\midrule
+small & \textbf{57.6\,\%} & 25.1\,\% & 17.3\,\% \\
+medium & 15.7\,\% & \textbf{55.2\,\%} & 29.1\,\% \\
+large & 0.0\,\% & 16.8\,\% & \textbf{83.2\,\%} \\
+all & 30.0\,\% & 37.3\,\% & 32.7\,\% \\
+\bottomrule
+\end{tabular}
+\caption{Share of the PV potential of each roof-face size on buildings of
+each plant size class (all municipalities).}
+\label{tab:shares}
+\end{table}
+
+For each roof-face size, the matching plant class holds the largest share of
+the potential. The assignment is an approximation: 42\,\%, 45\,\% and 17\,\%
+of the potential of the small, medium and large faces lie in other classes.
+
+\section{Use in the optimisation}\label{sec:opt}
+
+Each size class exports through its own exit at the grid connection. In every
+hour, the export through an exit is limited to the electricity that the PV of
+this class delivers to the system (generation minus direct export). All other
+export (e.g.\ of batteries) is paid at the default tariff of
+\code{grid_export}. The method of these exits is described in
+\code{grid_export_tech_tariffs.pdf}.
+\begin{itemize}
+  \item The tariff is applied in \textbf{optimisations only}. Simulations do
+    not remunerate exported electricity (existing limitation of DEM).
+  \item Runs of less than a year start on 1~January, so they cover only the
+    first quarters.
+\end{itemize}
+
+\section{Limitations}\label{sec:limits}
+\begin{itemize}
+  \item 2025 prices with 2026 rules (Section~\ref{sec:data}); the future of
+    the minimum remuneration is politically open (Section~\ref{sec:rules}).
+  \item From 2027, the harmonised price is quarter-hourly. The quarterly
+    tariff stands for plants without a smart meter and for a smoothed price.
+  \item One representative minimum for the class 30 to \(<150\)~kW
+    (Section~\ref{sec:representative}).
+  \item Roof-face sizes stand for plant sizes (Section~\ref{sec:check}).
+  \item HKN are not included.
+\end{itemize}
+
+% =============================================================================
+\part{Implementation}\label{part:impl}
+% =============================================================================
+
+\section{Overview}
+
+\begin{itemize}
+  \item \textbf{DEM\_pre\_processing}, branch \code{main}:
+    \code{src/pre_dem_pv_feed_in_tariffs.py} (new), \code{src/paths.py},
+    source PDFs in \code{data_raw/BFE_PV_Einspeiseverguetung/}.
+  \item \textbf{District\_Energy\_Model}, branch
+    \code{feature/pv-rooftop-size-feed-in-tariffs} (pull request to
+    \code{main}): \code{dem_solar_preprocessing_switzerland.py},
+    \code{techs/dem_tech_grid_export.py}, \code{dem_calliope.py},
+    \code{input_files/inputs.py}, \code{CHANGELOG.md},
+    \code{doc/grid_export_tech_tariffs.md}, this document.
+\end{itemize}
+
+\section{Pre-processing: \texorpdfstring{\protect\code{pre_dem_pv_feed_in_tariffs.py}}{pre\_dem\_pv\_feed\_in\_tariffs.py}}
+\label{sec:preproc}
+
+\paragraph{User input} (top of the script):
+
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{5.6cm} L}
+\toprule
+Constant & Meaning \\
+\midrule
+\code{YEAR} & Year of the reference market prices (2025) \\
+\code{REFERENCE_PRICES_PV} & Quarterly prices per year [CHF/MWh], typed in
+  from the BFE PDF \\
+\code{MIN_LT30_RP}, \code{MIN_30TO150_FIRST_KW}, \code{MIN_30TO150_FIRST_RP},
+  \code{MIN_30TO150_ABOVE_RP}, \code{MIN_GE150_RP} & Minimum remuneration
+  (Table~\ref{tab:minimum}) \\
+\code{P_LIMIT_SMALL}, \code{P_LIMIT_LARGE} & Size class limits, 30 and
+  150~kW \\
+\code{DEM_REPO_DIR}, \code{ROOF_DATA_DIR} & DEM roof data for the
+  representative minimum; \code{ROOF_DATA_DIR} can be an absolute path \\
+\code{COPY_TO_DEM_DIRS} & DEM data directories that receive the output
+  (empty list: no copy) \\
+\bottomrule
+\end{tabularx}
+
+\paragraph{Steps} (\code{main()}):
+\begin{enumerate}
+  \item \code{read_buildings()} reads all \code{*_building_pv_dach.feather}
+    files and prints the progress every \code{PROGRESS_EVERY} (100) files.
+    Each file is first checked by \code{check_roof_file_format()}: it must
+    contain the area columns of the format with 10 roof groups
+    (\code{per_group_combined_grouping_group_<g>_areasum}) and the matching
+    energy columns. If any file fails, the script stops with one error that
+    lists all such files (e.g.\ files in the old format with 4 groups),
+    before anything is written. Per building, the function returns the module
+    power \code{P_kW} (area of groups 1--9 \(\times\) 0.18), the potential
+    \code{E} and the potential per roof-face size \code{E_small},
+    \code{E_medium}, \code{E_large}.
+  \item \code{get_minimums()} returns the minimum per class; for 30 to
+    \(<150\)~kW the weighted mean of \code{minimum_30to150_rp(P)}
+    (Section~\ref{sec:representative}).
+  \item \code{get_summary()} returns the tariff per class and quarter,
+    \(\max(\text{price}/10,\ \text{minimum})\) in Rp./kWh and in CHF/kWh.
+  \item \code{get_quarter_of_hours()} gives the quarter of each of the 8760
+    hours (90, 91, 92, 92 days).
+  \item One feather file per class is written and copied to
+    \code{COPY_TO_DEM_DIRS}; then the summary and the report.
+\end{enumerate}
+
+\paragraph{Output} (\code{data_generated/pv_feed_in_tariffs/}); existing
+files are overwritten:
+
+\begin{tabularx}{\linewidth}{l L}
+\toprule
+File & Content \\
+\midrule
+\code{pv_feed_in_tariff_2025_lt30kW.feather} & One column
+  \code{tariff_CHFpkWh}, 8760 rows \\
+\code{pv_feed_in_tariff_2025_30to150kW.feather} & As above \\
+\code{pv_feed_in_tariff_2025_ge150kW.feather} & As above \\
+\code{pv_feed_in_tariff_2025_summary.csv} & Price, minimum, tariff and
+  \code{minimum_applied} per class and quarter \\
+\code{pv_feed_in_tariff_2025_report.txt} & Inputs, representative minimum,
+  tariff table, table of Section~\ref{sec:check} \\
+\bottomrule
+\end{tabularx}
+
+\paragraph{Run.}
+From \code{src/}, in an environment with numpy, pandas and pyarrow (the
+pre-processing environment \code{pre_dem} or the DEM environment; tested with
+pandas 2.3 and 3.1):
+\begin{lstlisting}
+python pre_dem_pv_feed_in_tariffs.py
+\end{lstlisting}
+The script and \code{paths.py} also run on their own in any folder: the
+output then goes to \code{../data_generated/pv_feed_in_tariffs/} relative to
+that folder. Set \code{ROOF_DATA_DIR} to the roof data and
+\texttt{COPY\_TO\_DEM\_DIRS = []}.
+
+\paragraph{Other year.}
+Add the quarterly prices to \code{REFERENCE_PRICES_PV} and set \code{YEAR};
+the file names contain the year.
+
+\section{DEM: inputs}\label{sec:inputs}
+
+Three new keys in \code{grid_export} \(\rightarrow\) \code{tech_tariffs}
+(optimisation only), with the same entries as the other technologies
+(\code{tariff_mode}, \code{constant_tariff_CHFpkWh},
+\code{tariff_timeseries_filepath}):
+
+\begin{lstlisting}[language=Python]
+'grid_export':{
+    ...
+    'tech_tariffs':{
+        'solar_pvrooftop_small':{    # < 30 kW (and existing PV)
+            'tariff_mode':'file',
+            'tariff_timeseries_filepath':'data/electricity/pv_feed_in_tariff_2025_lt30kW.feather',
+            },
+        'solar_pvrooftop_medium':{   # 30 to < 150 kW
+            'tariff_mode':'file',
+            'tariff_timeseries_filepath':'data/electricity/pv_feed_in_tariff_2025_30to150kW.feather',
+            },
+        'solar_pvrooftop_large':{    # >= 150 kW
+            'tariff_mode':'file',
+            'tariff_timeseries_filepath':'data/electricity/pv_feed_in_tariff_2025_ge150kW.feather',
+            },
+        },
+    },
+\end{lstlisting}
+
+\begin{itemize}
+  \item The keys replace \code{solar_pvrooftop}: setting both stops the run
+    with an error, because the export of the same generation would be limited
+    twice.
+  \item Each key can be used alone; the PV of the classes without a key
+    exports at the default tariff.
+  \item A relative \code{tariff_timeseries_filepath} of \code{tech_tariffs}
+    is relative to \code{root_dir} (new; before: the working directory). The
+    file must contain at least 8760 values, otherwise the run stops with an
+    error. The default tariff of \code{grid_export} is unchanged.
+\end{itemize}
+
+\section{DEM: code changes}\label{sec:code}
+
+\paragraph{\codeh{dem_solar_preprocessing_switzerland.py}.}
+The roof groups are defined here, so the size of a group is defined here as
+well:
+\begin{itemize}
+  \item \texttt{ROOF\_SIZES = (\textquotesingle small\textquotesingle, \textquotesingle medium\textquotesingle, \textquotesingle large\textquotesingle)} and
+    \texttt{EXISTING\_PV\_ROOF\_SIZE = \textquotesingle small\textquotesingle}.
+  \item \code{get_roof_group_size(group)}: \texttt{ROOF\_SIZES[(group - 1) \% 3]}
+    for groups 1--9, \code{EXISTING_PV_ROOF_SIZE} for group 0, error
+    otherwise.
+\end{itemize}
+
+\paragraph{\codeh{techs/dem_tech_grid_export.py}.}
+\begin{itemize}
+  \item \code{TECH_TARIFF_TECHS} contains the three new keys.
+  \item \code{TECH_TARIFF_PARTS} maps each new key to its DEM technology
+    (\code{solar_pvrooftop}); \code{get_tech_tariff_dem_tech(key)} returns it
+    (the key itself for all other keys).
+  \item \code{check_tech_tariffs()} raises an error if a DEM technology and
+    one of its parts are both set.
+  \item \code{GridExport._load_tech_tariff()} loads the tariff of a key:
+    relative paths are joined with \code{paths.root_dir}; missing files and
+    files with fewer than 8760 values raise an error.
+\end{itemize}
+
+\paragraph{\codeh{dem_calliope.py}.}
+\begin{itemize}
+  \item \code{GRID_EXPORT_TECH_MATCH}: the new keys map to
+    \texttt{(\textquotesingle solar\_pvrooftop\_installation\_\textquotesingle, <size>)}.
+  \item \code{matches_grid_export_tech()}: for such a tuple, a Calliope tech
+    belongs to the key if its name is
+    \code{solar_pvrooftop_installation_<group>_occupied} or
+    \code{_unoccupied} and \code{get_roof_group_size(group)} is the size.
+  \item The deployment check of \code{tech_tariffs} uses
+    \code{get_tech_tariff_dem_tech()}: a key is used if
+    \code{solar_pvrooftop} is deployed.
+\end{itemize}
+
+Everything else is unchanged and works per key as for the other
+technologies. Each key gets the exit \code{grid_export_<key>} at
+\code{Grid_Connection_Node}, with the key's tariff as negative \code{om_con}.
+The constraint \code{grid_export_<key>_limit_constraint}
+(\code{dem_calliope_cc.grid_export_tech_constraints}) applies in every
+timestep \(t\):
+\begin{equation}
+  F_k(t) \leq \sum_{i \in k} P_i(t) - \sum_{i \in k} X_i(t)
+\end{equation}
+with \(F_k\) the export through the exit of key \(k\), \(P_i\) the generation
+(\code{carrier_prod}) of the PV installations \(i\) of the roof groups of
+\(k\), and \(X_i\) their direct export (\code{carrier_export}).
+
+The result columns are \code{f_e_solar_pvrooftop_small}, \code{_medium} and
+\code{_large}, plus \code{f_e_default} (\code{f_e} remains the total). The
+warnings before and after the optimisation (tariff at or above the import
+tariff, below the default tariff, export at own tariff while importing) apply
+per key.
+
+\section{Tests}\label{sec:tests}
+
+\paragraph{Unit checks.}
+\begin{itemize}
+  \item Group size mapping: groups 0, 1, 4, 7 \(\rightarrow\) small; 2, 5, 8
+    \(\rightarrow\) medium; 3, 6, 9 \(\rightarrow\) large.
+  \item Name matching: alpine PV and other techs do not match.
+  \item Error for \code{solar_pvrooftop} together with
+    \code{solar_pvrooftop_small}.
+  \item Relative file path resolved against \code{root_dir}; errors for a
+    missing file and for a file with 100 values.
+  \item Pre-processing: error listing an old-format roof file and a file
+    without energy columns; same result with pandas 2.3 and 3.1.
+\end{itemize}
+
+\paragraph{Optimisations.}
+Allschwil (2762), 7 days (1--7 January, i.e.\ Q1), default inputs, default
+feed-in tariff 0.06~CHF/kWh. All runs passed the cost consistency test
+(optimiser total = cost module). The runs used the first version of the
+tariff files (13 municipalities); in Q1, all tariffs are the same in both
+versions (10.38~Rp./kWh), so the results also hold for the current files.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabularx}{\linewidth}{l l r L}
+\toprule
+Case & \code{tech_tariffs} & Objective [CHF] & Export through the exits
+  [kWh] \\
+\midrule
+main & none (origin/main) & 1,000,591.37 & default 20,238.6 \\
+base & none & 1,000,591.37 & default 20,238.6 \\
+one\_pv & \code{solar_pvrooftop} 0.08 & 1,000,279.15 & PV 15,611.1;
+  default 4,627.5 \\
+three\_same & small, medium, large 0.08 & 1,000,279.15 & 2,046.3 / 5,200.7 /
+  8,364.0; default 4,627.5 \\
+three\_diff & 0.12 / 0.09 / 0.07 & 999,936.11 & 6,769.7 / 8,033.2 / 808.2;
+  default 4,627.5 \\
+files & 2025 tariff files & 999,907.60 & 924.6 / 6,322.4 / 8,364.0; default
+  4,627.5 \\
+medium\_only & medium 0.09 & 1,000,221.59 & medium 12,326.1; default
+  7,912.5 \\
+\bottomrule
+\end{tabularx}
+\caption{Test optimisations (Allschwil, 7 days). Export per class in the
+order small / medium / large.}
+\end{table}
+
+\begin{itemize}
+  \item \textbf{No new keys:} results identical to \code{origin/main}
+    (objective and all hourly results).
+  \item \textbf{Three classes with the same tariff:} same objective as one
+    tariff for \code{solar_pvrooftop}.
+  \item \textbf{Export limit:} in every case, the export of each class is at
+    most the PV it delivers, in every hour (largest excess
+    \(2 \cdot 10^{-12}\)~kWh).
+  \item \textbf{Revenue of the files case:} \(15{,}611.1 \times 0.1038 +
+    4{,}627.5 \times 0.06 = 1{,}898.07\)~CHF, equal to the revenue of the
+    grid export in the results (1,898.08~CHF).
+  \item \textbf{Hourly flows:} the same as in the base case in all runs
+    (differences below \(10^{-11}\)~kWh). In this short January case, the
+    tariffs only change which exit pays for the export. With equal tariffs
+    (three\_same, files in Q1), the split between the classes is arbitrary.
+\end{itemize}
+
+\paragraph{Not tested.}
+Runs that reach Q2--Q4 (more than 90 days) did not fit into the memory of the
+test machine (7~GB). The quarterly values are checked in the files (hours
+2159/2160, 4343/4344, 6551/6552).
+
+\end{document}
