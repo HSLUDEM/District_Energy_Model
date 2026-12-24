@@ -8,6 +8,7 @@
 \usepackage{lmodern}
 \usepackage{amsmath}
 \usepackage{booktabs}
+\usepackage{float}
 \usepackage{tabularx}
 \usepackage{array}
 \usepackage{enumitem}
@@ -60,7 +61,7 @@
 
 \title{Feed-in tariffs of rooftop PV by plant size}
 \author{DEM and DEM pre-processing}
-\date{23 December 2026}
+\date{24 December 2026}
 
 \begin{document}
 \maketitle
@@ -339,6 +340,111 @@ export (e.g.\ of batteries) is paid at the default tariff of
     first quarters.
 \end{itemize}
 
+\subsection{Default tariff of \texorpdfstring{\protect\code{grid_export}}{grid\_export}}
+\label{sec:default}
+
+The general exit \code{grid_export} accepts the export of every technology,
+rooftop PV included. In an hour in which the tariff of a class is below the
+default tariff, the optimiser sends the export of this class through the
+general exit. It is then paid the default tariff, and the tariff of the class
+has no effect.
+
+The default tariff of DEM is 0.06~CHF/kWh (\code{grid_feed_in_tariff_CHFpkWh}
+in \code{inputs.py}). With the 2025 tariffs (Table~\ref{tab:tariffs}), this
+affects:
+\begin{itemize}
+  \item Q2: 30 to \(<150\)~kW (3.289~Rp./kWh) and \(\geq 150\)~kW
+    (2.759~Rp./kWh) are below the default. \(<30\)~kW (6.000~Rp./kWh) is
+    equal to it, which makes no difference to the revenue.
+  \item Q3: 30 to \(<150\)~kW and \(\geq 150\)~kW (5.731~Rp./kWh) are below
+    the default.
+\end{itemize}
+
+\textbf{Set the default tariff} (\code{grid_export} \(\rightarrow\)
+\code{constant_tariff_CHFpkWh}) \textbf{to at most the lowest class tariff}
+(2.759~Rp./kWh for the 2025 files), e.g.\ to 0. The default tariff also pays
+all export without its own tariff (e.g.\ batteries, wind power), so lowering
+it also lowers their revenue. Before the optimisation, a warning reports each
+class whose tariff is below the default tariff, with the number of hours.
+
+Test (Allschwil, 7 days, tariff files with the Q2 value in all hours,
+Section~\ref{sec:tests}): with the default of 0.06~CHF/kWh, all export went
+through the general exit and the objective was the same as without
+\code{tech_tariffs}. With a default of 0, the classes exported
+5,961 / 4,508 / 808~kWh (small / medium / large).
+
+\subsection{Which class is paid for the export}
+\label{sec:booking}
+
+All rooftop PV feeds one electricity bus, so the model does not know which
+plant a kWh comes from. In each hour, it only knows the total surplus. The
+optimiser books this surplus to the best-paid exit first, up to the
+generation of that class in that hour, then to the next one. The rest goes
+to the general exit. Local use is therefore counted against the worst-paid
+class.
+
+Each kWh is still paid the tariff of its own class: an exit never takes more
+than its class generates in that hour (Section~\ref{sec:code}). What the
+optimiser chooses is how much of each class counts as exported and how much
+as used locally.
+
+\paragraph{Example.}
+In one hour, the PV of the class \(<30\)~kW generates 10~kWh and the PV of
+the class 30 to \(<150\)~kW 30~kWh. The local demand is 25~kWh, so 15~kWh are
+exported. The tariff of \(<30\)~kW is higher (as in Q2 and Q3).
+
+\begin{table}[H]
+\centering
+\begin{tabularx}{\linewidth}{l l L}
+\toprule
+ & Model & Reality, e.g.\ if both classes use the same share of their
+   generation locally \\
+\midrule
+Exported, \(<30\)~kW & 10~kWh (all of it, at the \(<30\)~kW tariff) &
+  3.75~kWh \\
+Exported, 30 to \(<150\)~kW & 5~kWh (at the 30 to \(<150\)~kW tariff) &
+  11.25~kWh \\
+Local demand covered by & the PV of 30 to \(<150\)~kW & both classes \\
+\bottomrule
+\end{tabularx}
+\caption{Booking of the export in one hour (example).}
+\end{table}
+
+\paragraph{Test runs} (Allschwil, 7 days, Section~\ref{sec:tests}). Exported
+share of the generation of each class:
+
+\begin{table}[H]
+\centering
+\begin{tabular}{lrrr}
+\toprule
+Case & small & medium & large \\
+\midrule
+three\_same (all 0.08~CHF/kWh) & 6\,\% & 6\,\% & 16\,\% \\
+three\_diff (0.12 / 0.09 / 0.07~CHF/kWh) & 19\,\% & 9\,\% & 2\,\% \\
+\bottomrule
+\end{tabular}
+\caption{Exported share of the PV generation per class. Generation and total
+export are the same in both cases; only the booking differs.}
+\end{table}
+
+With equal tariffs, the split is arbitrary. With different tariffs, the
+export moves to the best-paid class and the local use to the worst-paid one.
+
+\paragraph{Consequences.}
+\begin{itemize}
+  \item The export revenue is an upper bound. In reality, the export of each
+    plant is the surplus of its own building.
+  \item With the 2025 files, all classes have the same tariff in Q1 and Q4,
+    so there is no effect there. In Q2 and Q3, the class \(<30\)~kW is paid
+    the most, so it is credited with more export than in reality.
+  \item In long runs, this can favour new PV on small roof faces: in hours
+    with surplus, the generation of a new small-face plant can be booked
+    entirely at the \(<30\)~kW tariff (not tested).
+  \item A split in proportion to the generation of each class is not linear:
+    the share of a class depends on the capacities that the optimiser
+    chooses. It is not implemented.
+\end{itemize}
+
 \section{Limitations}\label{sec:limits}
 \begin{itemize}
   \item 2025 prices with 2026 rules (Section~\ref{sec:data}); the future of
@@ -349,6 +455,11 @@ export (e.g.\ of batteries) is paid at the default tariff of
     (Section~\ref{sec:representative}).
   \item Roof-face sizes stand for plant sizes (Section~\ref{sec:check}).
   \item HKN are not included.
+  \item The default tariff of \code{grid_export} must be at most the lowest
+    class tariff; otherwise the class tariffs have no effect in those hours
+    (Section~\ref{sec:default}).
+  \item The export is booked to the best-paid class first, so the export
+    revenue is an upper bound (Section~\ref{sec:booking}).
 \end{itemize}
 
 % =============================================================================
@@ -488,6 +599,11 @@ Three new keys in \code{grid_export} \(\rightarrow\) \code{tech_tariffs}
     is relative to \code{root_dir} (new; before: the working directory). The
     file must contain at least 8760 values, otherwise the run stops with an
     error. The default tariff of \code{grid_export} is unchanged.
+  \item Set the default tariff of \code{grid_export}
+    (\code{constant_tariff_CHFpkWh}) to at most the lowest class tariff,
+    e.g.\ to 0. The DEM default of 0.06~CHF/kWh is above some class tariffs
+    of the 2025 files in Q2 and Q3; in those hours, the class tariff has no
+    effect (Section~\ref{sec:default}).
 \end{itemize}
 
 \section{DEM: code changes}\label{sec:code}
@@ -565,10 +681,14 @@ per key.
 
 \paragraph{Optimisations.}
 Allschwil (2762), 7 days (1--7 January, i.e.\ Q1), default inputs, default
-feed-in tariff 0.06~CHF/kWh. All runs passed the cost consistency test
-(optimiser total = cost module). The runs used the first version of the
-tariff files (13 municipalities); in Q1, all tariffs are the same in both
-versions (10.38~Rp./kWh), so the results also hold for the current files.
+feed-in tariff 0.06~CHF/kWh unless stated otherwise. All runs passed the cost
+consistency test (optimiser total = cost module). The runs were first made
+with the first version of the tariff files (13 municipalities) and repeated
+on 24 December 2026 with the current files, with the same results (in Q1, all
+tariffs are the same in both versions, 10.38~Rp./kWh). The cases q2 and
+q2\_default0 use tariff files with the Q2 value of each class in all hours
+(6.000 / 3.289 / 2.759~Rp./kWh), given with absolute paths, to test the
+tariffs of Q2 in a January run.
 
 \begin{table}[h]
 \centering
@@ -590,6 +710,9 @@ files & 2025 tariff files & 999,907.60 & 924.6 / 6,322.4 / 8,364.0; default
   4,627.5 \\
 medium\_only & medium 0.09 & 1,000,221.59 & medium 12,326.1; default
   7,912.5 \\
+q2 & Q2 files & 1,000,591.37 & 0 / 0 / 0; default 20,238.6 \\
+q2\_default0 & Q2 files, default tariff 0 & 1,001,062.20 & 5,961.2 /
+  4,507.7 / 808.2; default 4,627.5 \\
 \bottomrule
 \end{tabularx}
 \caption{Test optimisations (Allschwil, 7 days). Export per class in the
@@ -607,15 +730,26 @@ order small / medium / large.}
   \item \textbf{Revenue of the files case:} \(15{,}611.1 \times 0.1038 +
     4{,}627.5 \times 0.06 = 1{,}898.07\)~CHF, equal to the revenue of the
     grid export in the results (1,898.08~CHF).
-  \item \textbf{Hourly flows:} the same as in the base case in all runs
-    (differences below \(10^{-11}\)~kWh). In this short January case, the
-    tariffs only change which exit pays for the export. With equal tariffs
-    (three\_same, files in Q1), the split between the classes is arbitrary.
+  \item \textbf{Hourly flows:} the same as in the base case in all runs with
+    the default tariff of 0.06~CHF/kWh (differences below
+    \(10^{-11}\)~kWh). In this short January case, the tariffs only change
+    which exit pays for the export. With equal tariffs (three\_same, files
+    in Q1), the split between the classes is arbitrary
+    (Section~\ref{sec:booking}).
+  \item \textbf{Default tariff above the class tariffs (q2):} all export
+    goes through the general exit; the objective equals the base case. The
+    warning reports medium and large below the default tariff in 168 of 168
+    hours (small: equal, no warning) (Section~\ref{sec:default}).
+  \item \textbf{Default tariff 0 (q2\_default0):} the classes export at
+    their own tariffs. The PV generation is 22,744~kWh (13\,\%) lower than
+    in the base case and the grid import 18,410~kWh higher, because the
+    export of medium and large PV is now paid 3.289 and 2.759~Rp./kWh
+    instead of 6~Rp./kWh.
 \end{itemize}
 
 \paragraph{Not tested.}
 Runs that reach Q2--Q4 (more than 90 days) did not fit into the memory of the
-test machine (7~GB). The quarterly values are checked in the files (hours
+test machine (7~GB); the Q2 tariffs were tested with the q2 files above. The quarterly values are checked in the files (hours
 2159/2160, 4343/4344, 6551/6552).
 
 \end{document}
