@@ -404,7 +404,7 @@ class EnergyDemand:
             )
         
         self._d_e_res = self._d_e_sfh + self._d_e_mfh
-        
+
         self._d_e_baseline = (
             self._d_e_res
             + self._d_e_ind
@@ -412,6 +412,63 @@ class EnergyDemand:
             + self._d_e_loss
             + self._d_e_pump
             )
+
+        self.__check_d_e_baseline_components(com_kt)
+
+    def __check_d_e_baseline_components(self, com_kt):
+        """
+        Raise an error if a component of the hourly baseline electricity
+        demand is negative (e.g. a negative value in a profile of the
+        simulation profiles file or a negative annual value in the meta
+        file). Without this check, the run fails later: in Calliope (if the
+        baseline demand is negative in an hour) or in the df_scen test after
+        the optimisation. Values below the largest value of the component
+        times C.NEG_ACC_REL_PROFILE are accepted (rounding errors).
+        """
+        components = {
+            'd_e_sfh': (
+                self._d_e_sfh, 'Electricity_profile_household_SFH',
+                'Electricity_demand_household_SFH_kWh', self._d_e_sfh_yr),
+            'd_e_mfh': (
+                self._d_e_mfh, 'Electricity_profile_household_MFH',
+                'Electricity_demand_household_MFH_kWh', self._d_e_mfh_yr),
+            'd_e_ind': (
+                self._d_e_ind,
+                'Electricity_profile_industry_and_services_' + com_kt,
+                'Electricity_demand_industry_kWh', self._d_e_ind_yr),
+            'd_e_ser': (
+                self._d_e_ser,
+                'Electricity_profile_industry_and_services_' + com_kt,
+                'Electricity_demand_services_kWh', self._d_e_ser_yr),
+            'd_e_loss': (
+                self._d_e_loss, 'Electricity_profile_losses_' + com_kt,
+                'Electricity_demand_losses_kWh', self._d_e_loss_yr),
+            'd_e_pump': (
+                self._d_e_pump, 'Electricity_profile_hydro_pumping_' + com_kt,
+                'Electricity_demand_hydro_pumping_kWh', self._d_e_pump_yr),
+            }
+
+        errors = []
+        for name, (values, profile_col, annual_col, annual) in components.items():
+            values = np.asarray(values, dtype=float)
+            accepted = -C.NEG_ACC_REL_PROFILE*np.abs(values).max()
+            n_neg = int((values < accepted).sum())
+            if n_neg > 0:
+                profile = np.asarray(self.profiles[profile_col], dtype=float)
+                errors.append(
+                    f"  - {name}: {n_neg} negative hours (min. "
+                    f"{values.min():.6g} kWh). Profile {profile_col}: "
+                    f"{int((profile < 0).sum())} negative values (min. "
+                    f"{profile.min():.6g}); annual value {annual_col}: "
+                    f"{annual:.6g} kWh."
+                    )
+
+        if errors:
+            raise ValueError(
+                "Negative baseline electricity demand (canton "
+                f"{com_kt}):\n" + "\n".join(errors) + "\n"
+                "Check the simulation profiles file and the meta file."
+                )
 
     def compute_d_e_h(self, tech_instances):
         """

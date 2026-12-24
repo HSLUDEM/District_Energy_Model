@@ -457,7 +457,7 @@ scen_techs = {
             },
         'lifetime':25,
         'capex': 64, # Water tank # [CHF/kWh_th] Danish Energy Agency / European Commission Joint Research Centre, Techno-economic projections until 2050 for smaller heating and cooling technologies in the residential and tertiary sector in the EU, 2017 # 59, #1.67, # [CHF/kWh_th] J. Košičan et al., A Multicriteria Methodology to Select the Best Installation of Solar Thermal Power in a Family House, Energies 13 (2020), 1047.
-        'maintenance_cost': 0.02, # [CHF/kW/year]
+        'maintenance_cost': 0.02, # [CHF/kWh_th/year]
         'interest_rate':interest_rate
         },
             
@@ -474,7 +474,7 @@ scen_techs = {
         'lifetime':10,
         'interest_rate':interest_rate,
         'capex':586, # [CHF/kWh_el] (15 kWh capacity) Source: sws_batteriemonitor Maja Schoch
-        'maintenance_cost': 2.0, # [CHF/kW/year]
+        'maintenance_cost': 2.0, # [CHF/kWh_el/year]
         },
     
     'gtes':{ # gtes (gas tank energy storage) (large tank with gas)
@@ -490,7 +490,7 @@ scen_techs = {
         'lifetime':25,
         'interest_rate':interest_rate,
         'capex':9.5, # [CHF/kWh] Gerad M. Freeman, Jay Apt, Seth Blumsack, Thomas Coleman, Could on-site fuel storage economically reduce power plant-gas grid dependence in pipeline constrained areas like New England?, The Electricity Journal, Volume 34, Issue 5, 2021, 106956, ISSN 1040-6190, https://doi.org/10.1016/j.tej.2021.106956
-        'maintenance_cost': 0.01, # [CHF/kW/year]
+        'maintenance_cost': 0.01, # [CHF/kWh/year]
         },
 
     'ws':{ # ws (Wood storage) (piles of wood somewhere in the forest)
@@ -506,7 +506,7 @@ scen_techs = {
         'lifetime':50,
         'interest_rate':interest_rate,
         'capex':0.0, # [CHF/(kWh)] --> costs are part of wood price
-        'maintenance_cost': 0.0, # [CHF/kW/year] --> costs are part of wood price
+        'maintenance_cost': 0.0, # [CHF/kWh/year] --> costs are part of wood price
         },
 
     'hes':{ # hes (hydrogen energy storage) (large tank with hydrogen?)
@@ -522,7 +522,7 @@ scen_techs = {
         'lifetime':25,
         'interest_rate':interest_rate,
         'capex':5.0, # [CHF/(kWh)] # Source: Merve Altuntas-Vahapo, Dogan Erdemir, Life cycle and economic assessment of physical hydrogen storage tanks: Comparative analysis from steel to composite systems
-        'maintenance_cost': 0.01, # [CHF/kW/year]
+        'maintenance_cost': 0.01, # [CHF/kWh/year]
         },
 
 
@@ -1099,7 +1099,7 @@ scen_techs = {
         'hv_gas_MJpkg':hv_gas, # [MJ/kg] Heating value (lower) of gas
         'gas_price_CHFpkWh':gas_price, # [CHF/kWh] price of gas
         'gas_import':True,
-        'co2_content_gas': 0.228,
+        'co2_content_gas': 0.228, # [kgCO2/kWh]
 
         #Wood
         'hv_wood_MJpkg':hv_wood, # [MJ/kg] Heating value (lower) of wood
