@@ -99,7 +99,8 @@ grid_export:
       tariff_timeseries_filepath: /path/to/wind_feed_in.feather   # 8760 values
 ```
 
-- A relative `tariff_timeseries_filepath` is relative to the working directory, as for the default tariff of `grid_export`.
+- A relative `tariff_timeseries_filepath` of `tech_tariffs` is relative to `root_dir` (the default tariff of `grid_export` keeps the working directory). The file must contain 8760 values.
+- Rooftop PV can also be split by plant size class: the keys `solar_pvrooftop_small`, `solar_pvrooftop_medium` and `solar_pvrooftop_large` stand for the rooftop PV of the roof groups with small, medium and large roof faces (existing PV: small). Each gets its own exit; they cannot be combined with `solar_pvrooftop`. See doc/pv_rooftop_feed_in_tariffs.pdf.
 - The other `grid_export` settings keep their meaning: `tariff_mode`, `constant_tariff_CHFpkWh` and `tariff_timeseries_filepath` set the default tariff; `co2_intensity_mode` and the related keys set the CO2 credit of all exits.
 - With an empty `tech_tariffs`, the model is the same as before; results are identical (Section 8).
 - If a listed technology is not deployed, a warning is printed and its tariff is not used.

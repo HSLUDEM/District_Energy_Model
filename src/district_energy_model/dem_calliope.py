@@ -29,15 +29,25 @@ import numpy as np
 
 from district_energy_model import dem_calliope_cc
 from district_energy_model import dem_constants as C
-from district_energy_model.techs.dem_tech_grid_export import TECH_TARIFF_TECHS
+from district_energy_model import dem_solar_preprocessing_switzerland
+from district_energy_model.techs.dem_tech_grid_export import (
+    TECH_TARIFF_TECHS, get_tech_tariff_dem_tech
+    )
 
 # Calliope techs whose electricity production belongs to a DEM technology
-# with own feed-in tariff (grid_export -> tech_tariffs): exact names, or name
-# prefixes ending in '_' (solar installations). The export through the exit
-# 'grid_export_<tech>' is limited to this production minus its direct export
-# (carrier_export) in each timestep. See doc/grid_export_tech_tariffs.md.
+# with own feed-in tariff (grid_export -> tech_tariffs): exact names, name
+# prefixes ending in '_' (solar installations), or (prefix, roof size) for the
+# rooftop PV installations of the roof groups with this roof-face size
+# (solar_pvrooftop_installation_<group>_occupied / _unoccupied; see
+# dem_solar_preprocessing_switzerland.get_roof_group_size). The export
+# through the exit 'grid_export_<tech>' is limited to this production minus
+# its direct export (carrier_export) in each timestep. See
+# doc/grid_export_tech_tariffs.md and doc/pv_rooftop_feed_in_tariffs.pdf.
 GRID_EXPORT_TECH_MATCH = {
     'solar_pvrooftop': 'solar_pvrooftop_installation_',
+    'solar_pvrooftop_small': ('solar_pvrooftop_installation_', 'small'),
+    'solar_pvrooftop_medium': ('solar_pvrooftop_installation_', 'medium'),
+    'solar_pvrooftop_large': ('solar_pvrooftop_installation_', 'large'),
     'solar_pvalpine': 'solar_pvalpine_installation_',
     'wind_power': 'wind_power_unit',
     'hydro_power': 'hydro_power',
@@ -56,6 +66,17 @@ def matches_grid_export_tech(tech, calliope_tech):
     GRID_EXPORT_TECH_MATCH).
     """
     match = GRID_EXPORT_TECH_MATCH[tech]
+    if isinstance(match, tuple):
+        prefix, roof_size = match
+        found = re.fullmatch(
+            re.escape(prefix) + r'(\d+)_(occupied|unoccupied)', calliope_tech
+            )
+        return (
+            found is not None
+            and dem_solar_preprocessing_switzerland.get_roof_group_size(
+                int(found.group(1))
+                ) == roof_size
+            )
     if match.endswith('_'):
         return calliope_tech.startswith(match)
     return calliope_tech == match
@@ -214,11 +235,12 @@ class CalliopeOptimiser:
         self.grid_export_techs = []
         if 'grid_export' in self.tech_list:
             for tech in self.tech_grid_export.get_tech_tariff_techs():
-                if tech in self.tech_list:
+                dem_tech = get_tech_tariff_dem_tech(tech)
+                if dem_tech in self.tech_list:
                     self.grid_export_techs.append(tech)
                 else:
                     warnings.warn(
-                        f"grid_export.tech_tariffs.{tech}: {tech} is not "
+                        f"grid_export.tech_tariffs.{tech}: {dem_tech} is not "
                         "deployed; its feed-in tariff is not used.",
                         UserWarning,
                         stacklevel=2,
