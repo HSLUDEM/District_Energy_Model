@@ -2056,7 +2056,9 @@ class DistrictEnergyModel:
                 df_scen=df_scen,
                 optimisation=True,
                 diff_accepted = C.DIFF_ACC,
-                diff_sum_accepted = C.DIFF_SUM_ACC
+                diff_sum_accepted = C.DIFF_SUM_ACC,
+                nat_import_overlap_accepted =\
+                    optimiser.get_national_import_overlap_accepted()
                 )
             dem_eb.heat_balance_test(
                 scen_techs=scen_techs,

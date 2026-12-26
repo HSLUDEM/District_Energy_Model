@@ -332,7 +332,8 @@ def electricity_balance_test(scen_techs,
                              df_scen,
                              optimisation=False,
                              diff_accepted = 1e-5,
-                             diff_sum_accepted = 0.01
+                             diff_sum_accepted = 0.01,
+                             nat_import_overlap_accepted = None
                              ):
     
     """
@@ -356,6 +357,11 @@ def electricity_balance_test(scen_techs,
     diff_sum_accepted : float
         Accepted error due to rounding / decimals / ... for sum of all values
         in timeseries (e.g. 0.01).
+    nat_import_overlap_accepted : float
+        Accepted grid import while national generation is curtailed [kWh per
+        timestep] (check 13). For optimisations, it includes the integer
+        tolerance of the solver (see dem_calliope.CalliopeOptimiser.
+        get_national_import_overlap_accepted). Default (None): diff_accepted.
 
     Returns
     -------
@@ -544,6 +550,8 @@ def electricity_balance_test(scen_techs,
         ).max()
 
     for nr, diff_max in dict_diff_max.items():
+        if nr == 13:
+            continue # checked below with its own accepted difference
         if diff_max > diff_accepted:
             # print(f"Electricity balance ({nr}) is not fulfilled!")
             # print(f"Max. difference (kWh): {diff_max}")
@@ -557,6 +565,22 @@ def electricity_balance_test(scen_techs,
                 r"https://dem-documentation.readthedocs.io/en/latest/contact.html"
                 )
     
+    if nat_import_overlap_accepted is None:
+        nat_import_overlap_accepted = diff_accepted
+
+    if dict_diff_max[13] > nat_import_overlap_accepted:
+        raise Exception(
+            "Electricity balance (13) is not fulfilled!"
+            "\nElectricity is imported from the grid while national generation "
+            "is curtailed in the same timestep."
+            f"\nMax. overlap (kWh): {dict_diff_max[13]}"
+            f"\nAccepted overlap (kWh): {nat_import_overlap_accepted}"
+            "\nIn an optimisation, check the solver tolerance "
+            "solver_option_IntFeasTol (a smaller value reduces the overlap)."
+            "\nIf no solution can be found, please report the error here: "
+            r"https://dem-documentation.readthedocs.io/en/latest/contact.html"
+            )
+
     #--------------------------------------------------------------------------
     # Check sums:
     dict_diff_sum = {}

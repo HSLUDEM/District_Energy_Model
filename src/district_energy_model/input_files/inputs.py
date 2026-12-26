@@ -935,6 +935,7 @@ scen_techs = {
         'solver_option_Presolve':-1, # Default: -1; https://docs.gurobi.com/projects/optimizer/en/current/reference/parameters.html#presolve
         'solver_option_Aggregate':1, # Default: 1; https://docs.gurobi.com/projects/optimizer/en/current/reference/parameters.html#aggregate
         'solver_option_FeasibilityTol':1e-6, # Default: 1e-6; https://docs.gurobi.com/projects/optimizer/en/current/reference/parameters.html#feasibilitytol
+        'solver_option_IntFeasTol':1e-5, # [-] Default: 1e-5; accepted deviation of integer/binary variables from an integer value (Gurobi range: 1e-9 to 1e-1); also sets the limit of the check 'national generation before import'; https://docs.gurobi.com/projects/optimizer/en/current/reference/parameters.html#intfeastol
         'solver_option_MIPGap':1e-4, # [-] Default: 1e-4; https://docs.gurobi.com/projects/optimizer/en/current/reference/parameters.html#mipgap
         'solver_option_Threads':0, # [-] Number of solver threads; Default: 0 (automatic, i.e. all cores); https://docs.gurobi.com/projects/optimizer/en/current/reference/parameters.html#threads
         'MIPGap_increase':False, # [-] If set to True, MIPGap will be increased to 0.01 if a storage technology is activated in order to avoid numerical problems.

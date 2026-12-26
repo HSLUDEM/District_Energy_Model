@@ -4195,6 +4195,54 @@ class CalliopeOptimiser:
             )
         return float(big_M), False
 
+    def __get_int_feas_tol(self):
+        """
+        Return the integer feasibility tolerance of the solver: the accepted
+        deviation of a binary variable from 0 or 1.
+        """
+        # .get(): input files without this key use the solver default (1e-5)
+        return self.opt_metrics.get('solver_option_IntFeasTol', 1e-5)
+
+    def __get_national_overlap_accepted(self, big_M):
+        """
+        Return the accepted overlap [kWh per timestep] of two flows that must
+        not occur in the same timestep according to a constraint of national
+        generation with a binary variable (see
+        dem_calliope_cc.national_generation_no_export_constraints and
+        national_generation_before_import_constraints).
+
+        The solver accepts a binary variable that deviates from 0 or 1 by up
+        to its integer feasibility tolerance. The constraints multiply this
+        deviation by big-M or by the available national generation, so that
+        an overlap of up to this size is a valid solution for the solver.
+
+        Parameters
+        ----------
+        big_M : float
+            Big-M of the constraint [kWh].
+
+        Returns
+        -------
+        float
+            Accepted overlap [kWh], at least C.DIFF_ACC.
+        """
+        factor = max(
+            big_M,
+            np.max(self.tech_national_generation.get_v_e_pot_tot())
+            )
+        return max(C.DIFF_ACC, float(factor)*self.__get_int_feas_tol())
+
+    def get_national_import_overlap_accepted(self):
+        """
+        Return the accepted grid import while national generation is curtailed
+        [kWh per timestep], for the check in
+        dem_energy_balance.electricity_balance_test. C.DIFF_ACC if the
+        optimisation has no national-before-import constraint.
+        """
+        if not hasattr(self, 'national_import_big_M'):
+            return C.DIFF_ACC
+        return self.__get_national_overlap_accepted(self.national_import_big_M)
+
     def __check_national_generation_results(self, opt_results):
         """
         Check the optimisation results for the custom constraints of national
@@ -4247,22 +4295,29 @@ class CalliopeOptimiser:
         v_e_nat_curt = self.tech_national_generation.get_v_e_pot_tot() - v_e_nat
 
         overlap = np.minimum(v_e_nat, export).max()
-        if overlap > C.DIFF_ACC:
+        overlap_accepted = (
+            self.__get_national_overlap_accepted(self.national_export_big_M)
+            if hasattr(self, 'national_export_big_M') else C.DIFF_ACC
+            )
+        if overlap > overlap_accepted:
             print(
                 "\nWARNING: National generation is used and electricity is "
-                f"exported in the same timestep (max. {overlap:.4f} kWh). "
+                f"exported in the same timestep (max. {overlap:.4f} kWh; "
+                f"accepted: {overlap_accepted:.4f} kWh). "
                 "This should be prevented by the no-export constraint; check "
-                "the solver tolerances (e.g. integrality tolerance)."
+                "the solver tolerances (e.g. solver_option_IntFeasTol)."
                 )
 
         overlap = np.minimum(m_e, v_e_nat_curt).max()
-        if overlap > C.DIFF_ACC:
+        overlap_accepted = self.get_national_import_overlap_accepted()
+        if overlap > overlap_accepted:
             print(
                 "\nWARNING: Electricity is imported from the grid while national "
-                f"generation is curtailed in the same timestep (max. {overlap:.4f} kWh). "
+                f"generation is curtailed in the same timestep (max. {overlap:.4f} kWh; "
+                f"accepted: {overlap_accepted:.4f} kWh). "
                 "This should be prevented by the national-before-import "
-                "constraint; check the solver tolerances (e.g. integrality "
-                "tolerance)."
+                "constraint; check the solver tolerances (e.g. "
+                "solver_option_IntFeasTol)."
                 )
 
     def __create_run_dict(self):
@@ -4305,6 +4360,7 @@ class CalliopeOptimiser:
                 # Scaled with the energy values, kept within Gurobi's range [1e-9, 1e-2]
                 # (e.g. 1e-6 with scaling 1000 would be 1e-9 minus rounding):
                 'FeasibilityTol':min(max(self.opt_metrics['solver_option_FeasibilityTol'] / self.energy_scaling_factor, 1e-9), 1e-2),
+                'IntFeasTol':self.__get_int_feas_tol(),
                 'MIPGap':mipgap_,
                 'Threads':self.opt_metrics.get('solver_option_Threads', 0), # .get(): input files without this key use the solver default (0)
                 }
