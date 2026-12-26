@@ -2393,7 +2393,11 @@ class CalliopeOptimiser:
         dict_total_costs['co2'] = {}
         dict_total_costs['objective'] = {}
         
-        tmp_tlc = opt_results['total_levelised_cost'] # array; total levelised costs
+        # Array; total levelised costs. Calliope divides the costs by the scaled
+        # energy production (kWh / energy_scaling_factor), hence the conversion
+        # back to costs per kWh:
+        tmp_tlc =\
+            opt_results['total_levelised_cost'] / self.energy_scaling_factor
         
         dict_total_costs['monetary']['electricity_tlc'] =\
             float(tmp_tlc.loc['electricity'].loc['monetary'].values)
