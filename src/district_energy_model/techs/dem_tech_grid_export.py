@@ -212,6 +212,7 @@ class GridExport(TechCore):
         self._f_e = [] #f for feedin (total of all exits)
         self._f_e_default = [] # feed-in through the general exit (default tariff)
         self._f_e_tech = {} # feed-in through the exits of technologies with own tariff
+        self._f_e_other = [] # part of the feed-in that is not in v_e_*_exp of a generator
         self._f_co2 = []
 
     def update_tech_properties(self, tech_dict):
@@ -329,12 +330,14 @@ class GridExport(TechCore):
         self._f_e = zero_vals.copy()
         self._f_e_default = zero_vals.copy()
         self._f_e_tech = {tech: zero_vals.copy() for tech in self._tech_tariffs}
+        self._f_e_other = zero_vals.copy()
         self._f_co2 = zero_vals.copy()
 
 
 
     def update_df_results(self, df):
         df['f_e'] = self.get_f_e()
+        df['f_e_other'] = self.get_f_e_other()
         df['f_co2'] = self.get_f_co2()
 
         # Split by exit (only if technologies have their own tariff):
@@ -365,6 +368,7 @@ class GridExport(TechCore):
         self._f_e = self._f_e[:n_hours]
         self._f_e_default = self._f_e_default[:n_hours]
         self._f_e_tech = {tech: f_e[:n_hours] for tech, f_e in self._f_e_tech.items()}
+        self._f_e_other = self._f_e_other[:n_hours]
         self._f_co2 = self._f_co2[:n_hours]
 
         self._reduce_tariff_timeseries(n_hours)
@@ -393,6 +397,7 @@ class GridExport(TechCore):
         self._f_e_tech = {
             tech: np.zeros(len(self._f_e)) for tech in self._tech_tariffs
             }
+        self._f_e_other = self._f_e.copy() # until assigned to generators
         self.__compute_f_co2()
 
     def update_f_e_exits(self, f_e_default, dict_f_e_tech):
@@ -423,7 +428,18 @@ class GridExport(TechCore):
         self._f_e = self._f_e_default.copy()
         for f_e in self._f_e_tech.values():
             self._f_e = self._f_e + f_e
+        self._f_e_other = self._f_e.copy() # until assigned to generators
         self.__compute_f_co2()
+
+    def update_f_e_other(self, f_e_other):
+        """
+        Set the part of the feed-in that is not assigned to a generator with
+        own export column (v_e_*_exp), e.g. from batteries. To be called
+        after update_f_e() or update_f_e_exits().
+        """
+        if len(f_e_other) != len(self._f_e):
+            raise ValueError("f_e_other must have the same length as f_e.")
+        self._f_e_other = np.array(f_e_other, dtype=float)
 
     def create_techs_dict(self,
                           techs_dict, color,
@@ -557,6 +573,10 @@ class GridExport(TechCore):
         self.len_test(self._f_e_tech[tech])
         return self._f_e_tech[tech]
 
+    def get_f_e_other(self):
+        self.len_test(self._f_e_other)
+        return self._f_e_other
+
     def get_tech_tariff_techs(self):
         """Technologies with own feed-in tariff (grid_export -> tech_tariffs)."""
         return list(self._tech_tariffs)
@@ -572,6 +592,7 @@ class GridExport(TechCore):
         # The change is assigned to the general exit:
         self.num_test(val)
         self._f_e_default[i] += float(val) - self._f_e[i]
+        self._f_e_other[i] += float(val) - self._f_e[i]
         self._f_e[i] = float(val)
 
     def get_energy_costs(self):

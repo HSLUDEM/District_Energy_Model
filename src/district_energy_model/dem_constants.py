@@ -115,6 +115,32 @@ D_H_S_SPLIT_REL_ACC = 1e-6
 
 # Accepted constraint violation (one timestep) by solver:
 MAX_VIOLATION_kWh = 0.05 # 1e-6
+
+# -----------------------------------------------------------------------------
+# Split of the electricity export among the generators (electricity_export_allocation)
+
+EXPORT_ALLOCATION_METHODS = ('merit_order', 'pro_rata')
+
+# Generators with own result columns for local use (v_e_*_cons) and export
+# (v_e_*_exp), in the default merit order:
+EXPORT_GENERATORS = (
+    'solar_pvrooftop',
+    'solar_pvalpine',
+    'wind_power',
+    'biomass',
+    'hydro_power',
+    )
+
+# Generators without these columns (they only generate in optimisations);
+# their export is reported in f_e_other:
+EXPORT_GENERATORS_OTHER = (
+    'chp_gt',
+    'gas_turbine_cp',
+    'steam_turbine',
+    'waste_to_energy',
+    )
+
+# -----------------------------------------------------------------------------
 # Biomass technologies that co-produce heat (heat_biomass) in a fixed ratio:
 BIOMASS_HEAT_TECHS = [
     'anaerobic_digestion_upgrade_hydrogen',

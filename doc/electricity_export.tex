@@ -1,0 +1,295 @@
+% How electricity export works in DEM, and what the output columns mean.
+% Build: tectonic electricity_export.tex  (or pdflatex, twice)
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[a4paper,margin=22mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage[hidelinks]{hyperref}
+
+\setlist{itemsep=2pt,topsep=3pt,leftmargin=*}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\emergencystretch=3em
+\titlespacing*{\section}{0pt}{11pt}{3pt}
+
+% Inline code (underscores allowed, line breaks after _ / . -):
+\usepackage{url}
+\def\UrlBreaks{\do\_\do\/\do\.\do\-}
+\DeclareUrlCommand\code{\urlstyle{tt}}
+\newcommand{\tc}[1]{\texttt{\detokenize{#1}}}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyfoot[L]{\small DEM: Electricity export}
+\fancyfoot[R]{\small\thepage}
+\renewcommand{\headrulewidth}{0pt}
+
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+\definecolor{grid}{HTML}{1F5FA8}
+\definecolor{direct}{HTML}{B45309}
+
+\begin{document}
+
+{\LARGE\bfseries Electricity export in DEM}\\[3pt]
+{\small District Energy Model (DEM), 28 December 2026}
+
+This document explains when DEM exports electricity, how the export is paid, and
+what the export columns in the results mean. It covers electricity only. It
+applies to results that contain the column \code{f_e_other}; for older files see
+Section~\ref{sec:notes}.
+
+\section{When electricity is exported}
+
+DEM balances electricity in every hour. What is generated locally and not used
+locally (demand, heat pumps, storage charging) is exported.
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}P{25mm}LL@{}}
+\toprule
+ & \textbf{Simulation} & \textbf{Optimisation} \\
+\midrule
+Amount & Fixed rule: local generation covers the demand first, then charges
+storage (if there is any). The rest is exported. & Decided by the optimiser. It
+exports if this lowers its objective (costs and CO\textsubscript{2}). Normally,
+this is only the surplus. \\
+\addlinespace[2pt]
+Who exports & PV, wind, biomass, hydro. Batteries do not export. & All local
+generators and batteries. \\
+\addlinespace[2pt]
+Revenue & No feed-in tariff. Only \code{export_subsidy}, if it is set
+(default: 0). & Feed-in tariff, or \code{export_subsidy} (Section~\ref{sec:routes}). \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+National generation (\code{national_generation}) is never exported. In an
+optimisation, a municipality cannot use national generation and export
+electricity in the same hour.
+
+\section{The two export routes in an optimisation}
+\label{sec:routes}
+
+\begin{center}
+\small
+\begin{tikzpicture}[
+  box/.style={draw=black!55,rounded corners=2pt,align=center,inner sep=4pt,fill=black!4},
+  col/.style={align=center,inner sep=4pt,rounded corners=2pt},
+  flow/.style={-{Latex[length=2.2mm]},line width=0.9pt}]
+  \node[box,text width=33mm] (gen) at (0,1.05)
+    {PV rooftop, PV alpine,\\wind, hydro,\\biomass CHP};
+  \node[box,text width=33mm] (oth) at (0,-1.0)
+    {Batteries, gas turbines, steam turbine, waste incineration};
+  \node[box,text width=22mm] (bus) at (4.6,0) {Local\\electricity grid};
+  \node[box,text width=22mm] (use) at (4.6,-1.9) {Local use};
+  \node[box,text width=24mm] (con) at (8.4,0) {Grid connection\\(limit \tc{kW_max})};
+  \node[box,draw=grid,fill=grid!8,text width=40mm] (own) at (12.6,0.72)
+    {Exits with own tariff\\\tc{f_e_<tech>}};
+  \node[box,draw=grid,fill=grid!8,text width=40mm] (def) at (12.6,-0.72)
+    {General exit (default tariff)\\\tc{f_e_default}};
+  \node[box,draw=direct,fill=direct!8,text width=40mm] (dir) at (12.6,2.35)
+    {Direct export\\\tc{v_e_<gen>_exp_direct}};
+  \draw[flow] (gen.east) -- (bus);
+  \draw[flow] (oth.east) -- (bus);
+  \draw[flow] (bus) -- (use);
+  \draw[flow,grid] (bus) -- (con);
+  \draw[flow,grid] (con.east) -- (own.west);
+  \draw[flow,grid] (con.east) -- (def.west);
+  \draw[flow,direct] (gen.north) |- (dir.west);
+  \node[grid,font=\small\bfseries] at (12.6,-1.6) {Grid route: total \texttt{f\_e}};
+  \node[direct,font=\small\bfseries] at (5.6,2.62) {Direct route};
+\end{tikzpicture}
+\end{center}
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}P{25mm}LL@{}}
+\toprule
+ & \textbf{Grid route} & \textbf{Direct route} \\
+\midrule
+Revenue & Feed-in tariff of the exit & \code{export_subsidy} of the generator
+(default: 0; none for biomass) \\
+\addlinespace[2pt]
+CO\textsubscript{2} credit & Yes, if \code{grid_export} has a
+CO\textsubscript{2} intensity (default: 0) & No \\
+\addlinespace[2pt]
+Limit & \code{grid_supply} \code{kW_max} (default: none) & None \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\textbf{Exits of the grid route.} By default there is one exit for all, paid at
+the default tariff. A technology listed in \code{grid_export} \code{tech_tariffs}
+gets its own exit and tariff. In each hour, this exit can carry no more than the
+technology generates (minus its direct export). Batteries can only use the
+general exit. The optimiser fills the best-paid exit first.
+
+\textbf{When the direct route is used.} With the default settings it stays at
+zero, because it is not paid. It is used if the \code{export_subsidy} is higher than the feed-in
+tariff, or if the grid connection is full. Direct export without subsidy is in
+practice curtailment. If both routes pay the same (e.g.\ both 0), the optimiser
+can choose either; the total export is not affected.
+
+\section{Which generator is exporting}
+\label{sec:split}
+
+All generators feed the same local grid, so the total export has to be assigned
+to them with a rule. This is bookkeeping: it does not change the total export,
+the import, or the optimisation. DEM assigns in this order:
+
+\begin{enumerate}
+\item \textbf{Direct export} and \textbf{export through an own exit} belong to
+the technology itself.
+\item \textbf{Export through the general exit} (in simulations: all export) is
+split with the setting \code{electricity_export_allocation}:
+  \begin{itemize}
+  \item \code{merit_order} (default): the last generator in the list is exported
+  first, then the one before it. Default list: PV rooftop, PV alpine, wind,
+  biomass, hydro. So hydro is exported first and rooftop PV last.
+  \item \code{pro_rata}: all generators export the same share of their generation.
+  \end{itemize}
+Gas turbines, the steam turbine and waste incineration take part in this split.
+With \code{merit_order}, they are exported before all others, unless they are added
+to the list.
+\item \textbf{Batteries} cover local use first. They only count as exporting if the
+export is larger than the available generation of all generators.
+\end{enumerate}
+
+Batteries, gas turbines, the steam turbine and waste incineration have no export
+column of their own. Their export is reported together in \code{f_e_other}.
+
+\section{Output columns}
+\label{sec:columns}
+
+\code{hourly_results.csv} contains the hourly values in kWh.
+\code{annual_results.txt} contains the sums over the simulated period, with the
+ending \code{_yr}. \tc{<gen>} stands for \code{pvrooftop}, \code{pvalpine},
+\code{wp} (wind), \code{bm} (biomass) or \code{hydro}.
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}P{42mm}L@{}}
+\toprule
+\textbf{Column} & \textbf{Meaning} \\
+\midrule
+\multicolumn{2}{@{}l}{\textit{Per generator}} \\
+\tc{v_e_<gen>} & Generation \\
+\tc{v_e_<gen>_cons} & Local use: generation minus total export \\
+\tc{v_e_<gen>_exp} & \textbf{Total export of the generator}, both routes \\
+\tc{v_e_<gen>_exp_direct} & Part of it that uses the direct route. In
+simulations equal to \tc{v_e_<gen>_exp}. \\
+\code{v_e_aguc_exp}, \code{v_e_wguc_exp} & Parts of \code{v_e_bm_exp} in
+optimisations: anaerobic digestion CHP and wood gasification CHP \\
+\addlinespace[3pt]
+\multicolumn{2}{@{}l}{\textit{Grid route (zero in simulations)}} \\
+\code{f_e} & \textbf{Total export through the grid connection}, all exits \\
+\code{f_e_default} & Part of \code{f_e} through the general exit. Only with
+\code{tech_tariffs}. \\
+\tc{f_e_<tech>} & Part of \code{f_e} through the exit of a technology with its
+own tariff, e.g.\ \code{f_e_wind_power} or \code{f_e_solar_pvrooftop_small}. Only
+with \code{tech_tariffs}. \\
+\code{f_e_other} & Part of \code{f_e} that is not in any \tc{v_e_<gen>_exp}:
+batteries, gas turbines, steam turbine, waste incineration \\
+\code{f_co2} & CO\textsubscript{2} credit of \code{f_e} [kg] \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+In every hour:
+\begin{align*}
+\text{\tc{v_e_<gen>}} &= \text{\tc{v_e_<gen>_cons}} + \text{\tc{v_e_<gen>_exp}} \\
+\text{\tc{f_e}} &= \textstyle\sum_{\text{\tc{<gen>}}}\bigl(\text{\tc{v_e_<gen>_exp}} - \text{\tc{v_e_<gen>_exp_direct}}\bigr) + \text{\tc{f_e_other}} \\
+\textbf{Total export} &= \textstyle\sum_{\text{\tc{<gen>}}}\text{\tc{v_e_<gen>_exp}} + \text{\tc{f_e_other}}
+\end{align*}
+
+\textbf{Revenue.} \code{total_costs.txt} contains the feed-in revenue under
+\code{grid_export} as negative \code{energy_costs}, and the export subsidy under
+the generator as \code{energy_revenue}.
+
+\newpage
+\section{Example}
+
+One hour of an optimisation without direct export, values in kWh. The local use
+includes storage charging.
+
+\begin{center}
+\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+ & \textbf{Noon,} & \textbf{Noon,} & \textbf{Evening,} \\
+ & \textbf{one tariff} & \textbf{higher PV tariff} & \textbf{one tariff} \\
+\midrule
+Rooftop PV / wind / battery discharge & 80 / 50 / 0 & 80 / 50 / 0 & 0 / 10 / 50 \\
+Local use & 70 & 70 & 30 \\
+\midrule
+\code{f_e} & 60 & 60 & 30 \\
+\code{f_e_solar_pvrooftop} / \code{f_e_default} & -- & 60 / 0 & -- \\
+\code{v_e_pvrooftop_exp} / \code{v_e_pvrooftop_cons} & 10 / 70 & 60 / 20 & 0 / 0 \\
+\code{v_e_wp_exp} / \code{v_e_wp_cons} & 50 / 0 & 0 / 50 & 10 / 0 \\
+\code{f_e_other} & 0 & 0 & 20 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+With one tariff, the merit order applies: wind is exported before PV. With its
+own, higher tariff, PV fills its exit first. In the evening, the export is larger
+than the wind generation, so the rest comes from the battery.
+
+\section{Settings}
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}P{62mm}P{24mm}L@{}}
+\toprule
+\textbf{Input} & \textbf{Default} & \textbf{Effect} \\
+\midrule
+\code{grid_export}: \code{constant_tariff_CHFpkWh} & 0.06 CHF/kWh & Default feed-in
+tariff. Hourly values with \code{tariff_mode} \code{file}. \\
+\code{grid_export}: \code{tech_tariffs} & empty & Own tariffs of technologies \\
+\code{grid_export}: \code{constant_co2_intensity} & 0 kg/kWh & CO\textsubscript{2}
+credit of the grid route \\
+\code{grid_supply}: \code{kW_max} & no limit & Capacity of the grid connection,
+import and export \\
+\code{export_subsidy} of PV, wind, hydro & 0 CHF/kWh & Revenue of the direct route \\
+\code{electricity_export_allocation} & \code{merit_order} & Assignment of the export
+to the generators (reporting) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+The first four are only used in optimisations.
+
+\section{Notes for using the results}
+\label{sec:notes}
+
+\begin{itemize}
+\item \textbf{Do not add \code{f_e} to \tc{v_e_<gen>_exp}.} The export through
+the grid would be counted twice.
+\item \textbf{Local use per generator depends on the rule} in
+Section~\ref{sec:split}. State the method if you report it, e.g.\ as PV
+self-consumption.
+\item \textbf{Older files} (without \code{f_e_other}): in optimisations,
+\tc{v_e_<gen>_exp} is only the direct export, and \tc{v_e_<gen>_cons} still
+includes the electricity exported through the grid.
+\end{itemize}
+
+Further details: \code{electricity_export_allocation.md} (rule and settings),
+\code{grid_export_tech_tariffs.pdf} (tariffs per technology) and
+\code{pv_rooftop_feed_in_tariffs.pdf} (PV tariffs by plant size), all in
+\code{doc/}.
+
+\end{document}

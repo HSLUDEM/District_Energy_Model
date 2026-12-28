@@ -895,9 +895,6 @@ scen_techs = {
 
     # Settings for the combined battery and thermal energy storage scenario:
     'scenario_battery_plus_thermal_energy_storage': {
-        'electricity_supply_order': [
-            'solar_pvrooftop', 'solar_pvalpine', 'wind_power', 'biomass', 'hydro_power',
-        ],
         # Size [kWh] and initial charge [-] of each storage in this scenario.
         # They define the storage's size and its cost in the simulation; the
         # technologies' capacity_kWh_max is only the optimiser's maximum and is
@@ -953,6 +950,21 @@ scen_techs = {
         # 'results_dir':''
         # 'timeframe':['2050-01-01', '2050-01-31'], # NOT YET IMPLEMENTED
         # 'ts_resolution':60 # [min] timestep resolution # NOT YET IMPLEMENTED
+        },
+    
+    'electricity_export_allocation':{
+        # Split of the generation of each local generator into local use
+        # (v_e_*_cons) and export (v_e_*_exp) in the results, in simulations and
+        # optimisations. Does not change the total export, import or the
+        # optimisation. See doc/electricity_export_allocation.md.
+        'method':'merit_order', # 'merit_order' or 'pro_rata' (in proportion to the generation)
+        # Only for 'merit_order': the first is used locally first, the last is
+        # exported first. Deployed generators must be listed. chp_gt,
+        # gas_turbine_cp, steam_turbine and waste_to_energy can be added; if
+        # they are not listed, they are exported first.
+        'merit_order':[
+            'solar_pvrooftop', 'solar_pvalpine', 'wind_power', 'biomass', 'hydro_power',
+            ],
         },
     
     'mobility': {

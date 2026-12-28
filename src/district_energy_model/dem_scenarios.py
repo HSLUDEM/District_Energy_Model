@@ -88,7 +88,9 @@ def scenario_traffic_electrification(energy_demand, scen_techs, tech_instances,
                        scenario=True)
     # Removing a previous mobility demand also changes the electricity balance.
     if scen_techs.get('mobility', {}).get('enabled', False) or had_mobility:
-        dem_eb.get_local_electricity_mix(energy_demand, tech_instances)
+        dem_eb.get_local_electricity_mix(
+            energy_demand, tech_instances,
+            export_allocation=scen_techs['electricity_export_allocation'])
         grid_supply = tech_instances['grid_supply']
         grid_supply.update_m_e(grid_supply.get_m_e())
 
@@ -146,7 +148,9 @@ def scenario_heater_electric_to_hp(energy_demand, scen_techs, tech_instances):
     
     #--------------------------------------------------------------------------
     # Update local electricity mix:
-    dem_eb.get_local_electricity_mix(energy_demand, tech_instances) #ACHTUNG ACHTUNG ACHTUNG, HIER KÖNNTEN FEHLER SEIN!
+    dem_eb.get_local_electricity_mix(
+        energy_demand, tech_instances,
+        export_allocation=scen_techs['electricity_export_allocation']) #ACHTUNG ACHTUNG ACHTUNG, HIER KÖNNTEN FEHLER SEIN!
     tech_grid_supply.update_m_e(tech_grid_supply.get_m_e()) #ACHTUNG ACHTUNG ACHTUNG, HIER KÖNNTEN FEHLER SEIN
     tech_grid_supply.compute_m_e_cbimport()
     
@@ -225,7 +229,9 @@ def scenario_heater_oil_to_hp(energy_demand, scen_techs, tech_instances):
     
     #--------------------------------------------------------------------------
     # Update local electricity mix:
-    dem_eb.get_local_electricity_mix(energy_demand, tech_instances)
+    dem_eb.get_local_electricity_mix(
+        energy_demand, tech_instances,
+        export_allocation=scen_techs['electricity_export_allocation'])
     tech_grid_supply.update_m_e(tech_grid_supply.get_m_e())
     
     #--------------------------------------------------------------------------
@@ -304,7 +310,9 @@ def scenario_heater_gas_to_hp(energy_demand, scen_techs, tech_instances):
     
     #--------------------------------------------------------------------------
     # Update local electricity mix:
-    dem_eb.get_local_electricity_mix(energy_demand, tech_instances)
+    dem_eb.get_local_electricity_mix(
+        energy_demand, tech_instances,
+        export_allocation=scen_techs['electricity_export_allocation'])
     tech_grid_supply.update_m_e(tech_grid_supply.get_m_e())
     
     #--------------------------------------------------------------------------
@@ -369,7 +377,9 @@ def scenario_pv_integration(energy_demand, scen_techs, tech_instances):
 
     #--------------------------------------------------------------------------
     # Update local electricity mix:
-    dem_eb.get_local_electricity_mix(energy_demand, tech_instances)
+    dem_eb.get_local_electricity_mix(
+        energy_demand, tech_instances,
+        export_allocation=scen_techs['electricity_export_allocation'])
     
     # Update import:
     tech_grid_supply.update_m_e(tech_grid_supply.get_m_e())
@@ -440,7 +450,9 @@ def scenario_wind_integration(energy_demand, scen_techs, tech_instances):
     
     #--------------------------------------------------------------------------
     # Update local electricity mix:
-    dem_eb.get_local_electricity_mix(energy_demand, tech_instances)
+    dem_eb.get_local_electricity_mix(
+        energy_demand, tech_instances,
+        export_allocation=scen_techs['electricity_export_allocation'])
     
     # Update import:
     tech_grid_supply.update_m_e(tech_grid_supply.get_m_e())
@@ -514,7 +526,7 @@ def legacy_storage_scenario_config(scen_techs, legacy_scenario, tech_instances):
     copy; the other storage gets size 0 and does not take part, even if it
     is deployed. The technologies' settings (capacity_kWh_max = optimiser's
     maximum, deployment) are not changed. All other settings (losses,
-    efficiency, charge rate, electricity_supply_order, storage_priority,
+    efficiency, charge rate, storage_priority,
     heat_pump_tes_min_electric_power_kW, heat_pump_tes_capacity_factor) are
     those of the combined scenario.
 
@@ -582,13 +594,7 @@ def scenario_battery_plus_thermal_energy_storage(energy_demand, tech_instances, 
     """
     # Read the scenario settings without changing the caller's configuration.
     config = scen_techs['scenario_battery_plus_thermal_energy_storage']
-    order = config['electricity_supply_order']
-    # Check the mix contract before changing any technology state. Some model
-    # generator objects exist even when their deployment or production is zero.
-    supported = {'solar_pvrooftop', 'solar_pvalpine', 'wind_power', 'biomass', 'hydro_power'}
-    omitted = supported.intersection(tech_instances) - set(order)
-    if omitted:
-        raise ValueError(f'electricity_supply_order omits present generators: {sorted(omitted)}.')
+    export_allocation = scen_techs['electricity_export_allocation']
     # A zero-size reference run needs only the ordinary electricity allocation.
     # Skip HP COP preparation and storage updates so unused devices cannot
     # introduce errors or change the building heat supply in this case.
@@ -597,8 +603,8 @@ def scenario_battery_plus_thermal_energy_storage(energy_demand, tech_instances, 
             if key in tech_instances:
                 tech_instances[key].set_scenario_cap(0.0)
         dem_eb.get_local_electricity_mix(
-            energy_demand, tech_instances, with_bes=False,
-            electricity_supply_order=order)
+            energy_demand, tech_instances,
+            export_allocation=export_allocation, with_bes=False)
         grid = tech_instances['grid_supply']
         grid.update_m_e(grid.get_m_e())
         return
@@ -622,7 +628,7 @@ def scenario_battery_plus_thermal_energy_storage(energy_demand, tech_instances, 
     # Sum actual local generation; the electricity-mix function allocates its
     # consumption and exports by source after storage operation is known.
     renewable = np.zeros(count)
-    for key in order:
+    for key in C.EXPORT_GENERATORS:
         if key in tech_instances:
             renewable += series(tech_instances[key].get_v_e(), key)
 
@@ -810,8 +816,8 @@ def scenario_battery_plus_thermal_energy_storage(energy_demand, tech_instances, 
     energy_demand.update_d_e(np.maximum(demand, 0.0))
     energy_demand.update_d_e_h(np.maximum(heating_electricity, 0.0))
     dem_eb.get_local_electricity_mix(
-        energy_demand, tech_instances, with_bes='bes' in stores,
-        electricity_supply_order=order)
+        energy_demand, tech_instances,
+        export_allocation=export_allocation, with_bes='bes' in stores)
     grid = tech_instances['grid_supply']
     grid.update_m_e(grid.get_m_e())
 

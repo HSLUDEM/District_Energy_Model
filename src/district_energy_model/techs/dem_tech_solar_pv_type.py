@@ -61,6 +61,7 @@ class SolarPVType(TechCore):
         self._v_e = []
         self._v_e_cons = []
         self._v_e_exp = []
+        self._v_e_exp_direct = [] # part of the export that is not in f_e
         self._v_e_pot = []
         self._v_e_pot_remain = []
         
@@ -213,6 +214,7 @@ class SolarPVType(TechCore):
         df['v_e_'+self._techkey] = self.get_v_e()
         df['v_e_'+self._techkey+'_cons'] = self.get_v_e_cons()
         df['v_e_'+self._techkey+'_exp'] = self.get_v_e_exp()
+        df['v_e_'+self._techkey+'_exp_direct'] = self.get_v_e_exp_direct()
         df['v_e_'+self._techkey+'_pot'] = self.get_v_e_pot()
         df['v_e_'+self._techkey+'_pot_remain'] = self.get_v_e_pot_remain()
         
@@ -225,6 +227,7 @@ class SolarPVType(TechCore):
         self._v_e = self._v_e[:n_hours]
         self._v_e_cons = self._v_e_cons[:n_hours]
         self._v_e_exp = self._v_e_exp[:n_hours]
+        self._v_e_exp_direct = self._v_e_exp_direct[:n_hours]
         self._v_e_pot = self._v_e_pot[:n_hours]
         self._v_e_pot_remain = self._v_e_pot_remain[:n_hours]
 
@@ -272,6 +275,7 @@ class SolarPVType(TechCore):
 
         if not only_potential:
             self._v_e_exp = 0.0
+            self._v_e_exp_direct = 0.0
             self._v_e_cons = 0.0
         counter = 0
         for installation in self._installations:
@@ -281,6 +285,7 @@ class SolarPVType(TechCore):
             self._v_e_pot_remain += installation.get_v_e_pot_remain()
             if not only_potential:
                 self._v_e_exp += installation.get_v_e_exp()
+                self._v_e_exp_direct += installation.get_v_e_exp_direct()
                 self._v_e_cons += installation.get_v_e_cons()
 
         self._values_of_installations_changed_flag = False
@@ -301,10 +306,17 @@ class SolarPVType(TechCore):
 
         self._values_of_installations_changed_flag = True
     
-    def update_v_e_exp(self, v_e_exp_updated):
-
+    def update_v_e_exp(self, v_e_exp_updated, v_e_exp_direct=None):
+        """
+        Set the total export per installation. v_e_exp_direct: part that is
+        not exported through the grid (not in f_e); None: all of it
+        (simulation).
+        """
         for i in range(len(self._installations)):
-            self._installations[i].update_v_e_exp(v_e_exp_updated[i])
+            self._installations[i].update_v_e_exp(
+                v_e_exp_updated[i],
+                None if v_e_exp_direct is None else v_e_exp_direct[i]
+                )
 
         self._values_of_installations_changed_flag = True
                   
@@ -411,6 +423,18 @@ class SolarPVType(TechCore):
         self.len_test(self._v_e_exp)
         return self._v_e_exp
     
+    def get_v_e_exp_direct(self):
+        self.check_changed_aggregate()
+
+        self.len_test(self._v_e_exp_direct)
+        return self._v_e_exp_direct
+    
+    def get_v_e_exp_direct_from_installations(self):
+        return [
+            installation.get_v_e_exp_direct()
+            for installation in self._installations
+            ]
+    
     def get_v_e_pot(self):
         self.check_changed_aggregate()
 
@@ -470,7 +494,8 @@ class SolarPVType(TechCore):
     def get_energy_revenue(self):
         export_revenue = 0
         for i, installation in enumerate(self._installations):
-            export_revenue += installation._export_subsidy*np.sum(installation._v_e_exp)
+            # The subsidy is only paid for direct export (as in the optimisation):
+            export_revenue += installation._export_subsidy*np.sum(installation._v_e_exp_direct)
         return export_revenue
     
     def get_existing(self):

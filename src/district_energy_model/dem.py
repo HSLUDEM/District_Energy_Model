@@ -115,6 +115,10 @@ class DistrictEnergyModel:
         dem_nat.check_national_generation_config(scen_techs)
         self.national_counterparts = dem_nat.get_local_counterparts(scen_techs)
 
+        # Split of the electricity export among the generators: check input
+        # (also used by the base scenario):
+        dem_helper.check_electricity_export_allocation(scen_techs)
+
         self.com_nr_majority = copy.deepcopy(self.com_nr)
 
         if scen_techs['meta_data']['custom_district']['implemented'] == True:
@@ -672,10 +676,10 @@ class DistrictEnergyModel:
         """--------------------------------------------------------------------
         Electricity mix: self-consumption (cons), export (exp), import (m):
         """
-        # dict_v_e_cons, dict_v_e_exp, m_e = dem_eb.get_local_electricity_mix(
         dem_eb.get_local_electricity_mix(
             self.energy_demand,
-            self.tech_instances
+            self.tech_instances,
+            export_allocation=scen_techs['electricity_export_allocation']
             )
         
         # Run test for solar PV:     
@@ -729,7 +733,11 @@ class DistrictEnergyModel:
 
         #----------------------------------------------------------------------
         # Local electricity generation:
-        dem_eb.get_local_electricity_mix(self.energy_demand, self.tech_instances)
+        dem_eb.get_local_electricity_mix(
+            self.energy_demand,
+            self.tech_instances,
+            export_allocation=scen_techs['electricity_export_allocation']
+            )
         
         #----------------------------------------------------------------------
         # Update df_base:        
@@ -1455,6 +1463,7 @@ class DistrictEnergyModel:
             dem_eb.get_local_electricity_mix(
                 self.energy_demand,
                 self.tech_instances,
+                export_allocation=scen_techs['electricity_export_allocation'],
                 with_bes=scen_techs['bes']['deployment'],
                 )
             
