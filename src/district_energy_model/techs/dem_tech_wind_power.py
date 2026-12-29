@@ -100,6 +100,7 @@ class WindPower(TechCore):
         self._v_e_ch = []
         self._v_e_cons = []
         self._v_e_exp = []
+        self._v_e_exp_direct = [] # part of the export that is not in f_e
         self._v_e_pot = []
         self._v_e_pot_remain = []
         self._v_e_pot_annual = [] # [kWh] Total wind power potential (installed + additional potential) using 'annual' profile (balanced across the year)
@@ -146,6 +147,7 @@ class WindPower(TechCore):
         df['v_e_wp_ch'] = self.get_v_e_ch()
         df['v_e_wp_cons'] = self.get_v_e_cons()
         df['v_e_wp_exp'] = self.get_v_e_exp()
+        df['v_e_wp_exp_direct'] = self.get_v_e_exp_direct()
         df['v_e_wp_pot'] = self.get_v_e_pot()
         df['v_e_wp_pot_remain'] = self.get_v_e_pot_remain()
         df['v_e_wp_pot_annual'] = self.get_v_e_pot_annual()
@@ -176,6 +178,7 @@ class WindPower(TechCore):
         self._v_e_ch = self._v_e_ch[:n_hours]
         self._v_e_cons = self._v_e_cons[:n_hours]
         self._v_e_exp = self._v_e_exp[:n_hours]
+        self._v_e_exp_direct = self._v_e_exp_direct[:n_hours]
         self._v_e_pot = self._v_e_pot[:n_hours]
         self._v_e_pot_remain = self._v_e_pot_remain[:n_hours]
         self._v_e_pot_annual = self._v_e_pot_annual[:n_hours]
@@ -1133,10 +1136,18 @@ class WindPower(TechCore):
             raise ValueError()        
         self._v_e_cons = np.array(v_e_cons_updated)
     
-    def update_v_e_exp(self, v_e_exp_updated):
-        if len(v_e_exp_updated) != len(self._v_e):
-            raise ValueError()        
-        self._v_e_exp = np.array(v_e_exp_updated)             
+    def update_v_e_exp(self, v_e_exp_updated, v_e_exp_direct=None):
+        """
+        Set the total export. v_e_exp_direct: part that is not exported
+        through the grid (not in f_e); None: all of it (simulation).
+        """
+        if v_e_exp_direct is None:
+            v_e_exp_direct = v_e_exp_updated
+        if (len(v_e_exp_updated) != len(self._v_e)
+                or len(v_e_exp_direct) != len(self._v_e)):
+            raise ValueError()
+        self._v_e_exp = np.array(v_e_exp_updated)
+        self._v_e_exp_direct = np.array(v_e_exp_direct)
     
     def __get_actual_cap_perc_bins(self, df_wp_profiles):
         """
@@ -1267,6 +1278,10 @@ class WindPower(TechCore):
         self.len_test(self._v_e_exp)
         return self._v_e_exp    
     
+    def get_v_e_exp_direct(self):
+        self.len_test(self._v_e_exp_direct)
+        return self._v_e_exp_direct
+    
     def get_v_e_pot(self):
         self.len_test(self._v_e_pot)
         return self._v_e_pot    
@@ -1331,4 +1346,5 @@ class WindPower(TechCore):
             )
     
     def get_energy_revenue(self):
-        return self._export_subsidy*np.sum(self._v_e_exp)
+        # The subsidy is only paid for direct export (as in the optimisation):
+        return self._export_subsidy*np.sum(self._v_e_exp_direct)

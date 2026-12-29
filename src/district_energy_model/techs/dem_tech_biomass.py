@@ -90,6 +90,7 @@ class Biomass(TechCore):
         
         self._v_e = []
         self._v_e_exp = []
+        self._v_e_exp_direct = [] # part of the export that is not in f_e
         self._v_e_cons = []
         self._v_h = [] # biomass heat delivered to district heating [kWh]
         self._v_h_curt = [] # curtailed biomass heat [kWh]
@@ -114,6 +115,7 @@ class Biomass(TechCore):
         
         df['v_e_bm'] = self.get_v_e()
         df['v_e_bm_exp'] = self.get_v_e_exp()
+        df['v_e_bm_exp_direct'] = self.get_v_e_exp_direct()
         df['v_e_bm_cons'] = self.get_v_e_cons()
         df['v_h_bm'] = self.get_v_h()
         df['v_h_bm_curt'] = self.get_v_h_curt()
@@ -139,6 +141,7 @@ class Biomass(TechCore):
         
         self._v_e = self._v_e[:n_hours]
         self._v_e_exp = self._v_e_exp[:n_hours]
+        self._v_e_exp_direct = self._v_e_exp_direct[:n_hours]
         self._v_e_cons = self._v_e_cons[:n_hours]
         self._v_h = self._v_h[:n_hours]
         self._v_h_curt = self._v_h_curt[:n_hours]
@@ -153,10 +156,18 @@ class Biomass(TechCore):
             raise ValueError()        
         self._v_e_cons = np.array(v_e_cons_updated)
     
-    def update_v_e_exp(self, v_e_exp_updated):
-        if len(v_e_exp_updated) != len(self._v_e):
-            raise ValueError()        
+    def update_v_e_exp(self, v_e_exp_updated, v_e_exp_direct=None):
+        """
+        Set the total export. v_e_exp_direct: part that is not exported
+        through the grid (not in f_e); None: all of it (simulation).
+        """
+        if v_e_exp_direct is None:
+            v_e_exp_direct = v_e_exp_updated
+        if (len(v_e_exp_updated) != len(self._v_e)
+                or len(v_e_exp_direct) != len(self._v_e)):
+            raise ValueError()
         self._v_e_exp = np.array(v_e_exp_updated)
+        self._v_e_exp_direct = np.array(v_e_exp_direct)
         
     def update_v_h(self, v_h_updated):
         self._v_h = np.array(v_h_updated)
@@ -175,6 +186,10 @@ class Biomass(TechCore):
     def get_v_e_exp(self):
         self.len_test(self._v_e_exp)
         return self._v_e_exp
+    
+    def get_v_e_exp_direct(self):
+        self.len_test(self._v_e_exp_direct)
+        return self._v_e_exp_direct
     
     def get_v_h(self):
         self.len_test(self._v_h)

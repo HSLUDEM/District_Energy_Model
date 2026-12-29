@@ -12,154 +12,178 @@ import numpy as np
 # import os
 # import math
 
+from district_energy_model import dem_constants as C
 from district_energy_model import dem_techs
 from district_energy_model import dem_helper
 
 # from datetime import datetime
 
-# def get_local_electricity_mix(d_e, v_e_pv, v_e_wp, v_e_bm, v_e_hydro):
-def get_local_electricity_mix(energy_demand, tech_instances, with_bes=False,
-                              electricity_supply_order=None):
-    """Allocate local generation to demand in source-priority order.
+def allocate_export(deliveries, export, method, merit_order):
+    """
+    Split the electricity export of each hour among the generators.
 
-    ``electricity_supply_order`` uses technology keys (solar_pvrooftop, solar_pvalpine,
-    wind_power, biomass, hydro_power). If omitted, their historical order is retained.
-    Absent source objects are skipped, including sources named in an explicit
-    order. An explicit order must include every present supported generator
-    exactly once; unknown names and duplicates raise ValueError. Deployment
-    consistency is checked separately by scenario validation.
+    No generator exports more than it delivers. If the export exceeds the
+    deliveries of all generators, the rest is not assigned (e.g. export from
+    batteries).
 
-    With ``with_bes=True``, battery charging is added to demand and battery
-    output is used after all local generators, as before. A BES object must
-    then exist. Grid supply is always required, even if there are no sources.
+    Parameters
+    ----------
+    deliveries : dict of arrays
+        Electricity each generator can export, per hour [kWh].
+    export : array
+        Export to be split, per hour [kWh].
+    method : str
+        'merit_order': the last generator in the order is exported first, up
+        to its delivery, then the one before it, etc. The remaining generation
+        is used locally, i.e. the first generator is used locally first.
+        'pro_rata': in proportion to the deliveries.
+    merit_order : list
+        Order of the generators (only used by 'merit_order'). Names that are
+        not in deliveries are skipped. Generators that are not listed come
+        after the listed ones, i.e. they are exported first.
 
-    PV sources are allocated and updated per installation.
+    Returns
+    -------
+    dict of arrays
+        Export of each generator, per hour [kWh] (same keys as deliveries).
+    """
+    export = np.array(export, dtype=float)
+    # Slightly negative values are numerical inaccuracies of the solver:
+    available = {
+        key: np.maximum(np.array(delivery, dtype=float), 0.0)
+        for key, delivery in deliveries.items()
+        }
+    total = sum(available.values(), np.zeros(len(export)))
+    remaining = np.minimum(np.maximum(export, 0.0), total)
+
+    if method == 'merit_order':
+        ranking = [key for key in merit_order if key in available]
+        ranking += [key for key in available if key not in ranking]
+        shares = {}
+        for key in reversed(ranking):
+            shares[key] = np.minimum(available[key], remaining)
+            remaining = remaining - shares[key]
+        return {key: shares[key] for key in available}
+
+    if method == 'pro_rata':
+        factor = np.divide(
+            remaining, total, out=np.zeros(len(export)), where=total > 0
+            )
+        return {key: delivery*factor for key, delivery in available.items()}
+
+    raise ValueError(
+        f"Unknown export allocation method '{method}'. "
+        f"Options: {list(C.EXPORT_ALLOCATION_METHODS)}."
+        )
+
+
+def get_local_electricity_mix(energy_demand, tech_instances,
+                              export_allocation, with_bes=False):
+    """
+    Cover the electricity demand with local generation, and split the
+    generation of each generator into local use and export (simulation).
+
+    If the local generation exceeds the demand, the surplus is exported and
+    split among the generators with own result columns (C.EXPORT_GENERATORS;
+    absent ones are skipped) as set in export_allocation (see
+    allocate_export). The split does not change the total export or import.
+    PV is split per installation.
+
+    With with_bes = True, battery charging is added to the demand, and battery
+    output covers demand before the local generators do, i.e. the battery
+    exports only if its output exceeds the demand. A BES object must then
+    exist. Grid supply is always required, even if there are no generators.
+
     If national generation is deployed, it covers the demand remaining after
     local generation (proportional dispatch) before the grid supplies the rest.
-    Updates present generators' consumption/export and grid import in place.
-    Returns None. Does not decide storage operation or change demand.
+
+    Updates the local use, export and grid import of the technologies in
+    place. Does not decide storage operation or change demand.
+
+    Parameters
+    ----------
+    energy_demand : EnergyDemand
+        Energy demand object.
+    tech_instances : dict
+        Technology objects.
+    export_allocation : dict
+        Input scen_techs['electricity_export_allocation'] with the keys
+        'method' and 'merit_order' (see
+        dem_helper.check_electricity_export_allocation).
+    with_bes : bool
+        True if a battery is operated.
+
+    Returns
+    -------
+    n/a
     """
-    default_order = ('solar_pvrooftop', 'solar_pvalpine', 'wind_power',
-                     'biomass', 'hydro_power')
-    if electricity_supply_order is None:
-        source_order = list(default_order)
-    else:
-        if (not isinstance(electricity_supply_order, (list, tuple))
-                or any(not isinstance(key, str) for key in electricity_supply_order)):
-            raise ValueError('electricity_supply_order must be a list or tuple '
-                             'of technology names.')
-        source_order = list(electricity_supply_order)
-        if len(source_order) != len(set(source_order)):
-            raise ValueError('electricity_supply_order contains duplicate sources.')
-        unknown = sorted(set(source_order) - set(default_order))
-        if unknown:
-            raise ValueError(f'Unknown electricity supply sources: {unknown}.')
-        omitted = sorted(set(default_order).intersection(tech_instances)
-                         - set(source_order))
-        if omitted:
-            raise ValueError('electricity_supply_order omits present sources: '
-                             f'{omitted}.')
+    method = export_allocation['method']
+    merit_order = export_allocation['merit_order']
 
-    source_order = [key for key in source_order if key in tech_instances]
-    tech_grid_supply = tech_instances['grid_supply']
     d_e = energy_demand.get_d_e()
-    # Allocate PV production per installation, as required by SolarPVType.
-    # Expanding each source in-place preserves its configured priority.
-    solar_sources = {'solar_pvrooftop', 'solar_pvalpine'}
+
+    # Generation per generator and unit (PV: installations):
     dict_v_e = {}
-    source_members = {}
-    for key in source_order:
+    for key in C.EXPORT_GENERATORS:
+        if key not in tech_instances:
+            continue
         tech = tech_instances[key]
-        if key in solar_sources:
-            members = []
-            for index, generation in enumerate(tech.get_v_e_from_installations()):
-                member = f'{key}_{index}'
-                members.append(member)
-                dict_v_e[member] = pd.Series(generation)
-            source_members[key] = members
+        if key in ('solar_pvrooftop', 'solar_pvalpine'):
+            dict_v_e[key] = tech.get_v_e_from_installations()
         else:
-            source_members[key] = [key]
-            dict_v_e[key] = pd.Series(tech.get_v_e())
-    tech_hierarchy = list(dict_v_e)
-    series_to_check = [d_e, *dict_v_e.values()]
+            dict_v_e[key] = [tech.get_v_e()]
+
+    series_to_check = [d_e] + [v_e for units in dict_v_e.values() for v_e in units]
     if with_bes:
-        tech_bes = tech_instances['bes']
-        dict_v_e['bes'] = pd.Series(tech_bes.get_v_e())
-        u_e_bes = tech_bes.get_u_e()
-        tech_hierarchy.append('bes')
-        series_to_check.extend([dict_v_e['bes'], u_e_bes])
+        v_e_bes = tech_instances['bes'].get_v_e()
+        u_e_bes = tech_instances['bes'].get_u_e()
+        series_to_check.extend([v_e_bes, u_e_bes])
     dem_helper.check_dataseries_lengths(*series_to_check)
-    ds_n = len(d_e)
 
-    # Initialise dicts for self-consumption (con) and export (exp)
-    dict_v_e_cons = {}
-    dict_v_e_exp = {}
-    
-    # Initialise the remaining electricity demand
-    
-    d_e_remain = pd.Series(d_e + u_e_bes) if with_bes else pd.Series(d_e)
+    # Demand to be covered by the local generators:
+    demand = np.array(d_e, dtype=float)
+    if with_bes:
+        demand = demand + np.array(u_e_bes) - np.array(v_e_bes)
 
-    # print(dict_v_e['wp'])
-    
-    for tech_key in tech_hierarchy:
-        # Electricity production timeseries for specific tech:
-        tmp_v_e = dict_v_e[tech_key]
-        
-        # Temporary dataframe for vectorised calculations:
-        df_calc = pd.DataFrame({'v_e_cons': [0.0] * ds_n})
-        df_calc['v_e_exp'] = [0.0] * ds_n
-        df_calc['d_e_remain'] = [0.0] * ds_n
-        
-        # Calculate difference between production and demand:
-        df_calc['dP'] = tmp_v_e - d_e_remain
-        
-        # Calculate self-consumption:
-        df_calc.loc[(df_calc['dP']>=0),'v_e_cons'] = d_e_remain
-        df_calc.loc[(df_calc['dP']<0),'v_e_cons'] = tmp_v_e            
-            
-        # Calculate export:
-        df_calc.loc[(df_calc['dP']>=0),'v_e_exp'] = df_calc['dP']
-        df_calc.loc[(df_calc['dP']<0),'v_e_exp'] = 0
-        
-        # Calculate remaining demand:
-        df_calc.loc[(df_calc['dP']>=0),'d_e_remain'] = 0
-        df_calc.loc[(df_calc['dP']<0),'d_e_remain'] = -df_calc['dP']        
-            
-        # Pass results to dicts:
-        dict_v_e_cons[tech_key] = df_calc['v_e_cons']
-        dict_v_e_exp[tech_key] = df_calc['v_e_exp']
-        
-        # Update remaining demand:
-        d_e_remain = df_calc['d_e_remain']
-        
-        del tmp_v_e
-        del df_calc
+    zeros = np.zeros(len(demand))
+    dict_v_e_tot = {
+        key: sum((np.array(v_e, dtype=float) for v_e in units), zeros)
+        for key, units in dict_v_e.items()
+        }
+    surplus = sum(dict_v_e_tot.values(), zeros) - demand
 
+    #--------------------------------------------------------------------------
+    # Local use and export of the generators:
+    dict_v_e_exp = allocate_export(
+        dict_v_e_tot, np.maximum(surplus, 0.0), method, merit_order
+        )
+    for key, units in dict_v_e.items():
+        units_exp = allocate_export(
+            dict(enumerate(units)), dict_v_e_exp[key], method,
+            range(len(units))
+            )
+        v_e_exp = [units_exp[i] for i in range(len(units))]
+        v_e_cons = [np.array(v_e) - exp for v_e, exp in zip(units, v_e_exp)]
+        tech = tech_instances[key]
+        if key in ('solar_pvrooftop', 'solar_pvalpine'):
+            tech.update_v_e_cons(v_e_cons)
+            tech.update_v_e_exp(v_e_exp)
+        else:
+            tech.update_v_e_cons(v_e_cons[0])
+            tech.update_v_e_exp(v_e_exp[0])
+
+    #--------------------------------------------------------------------------
     # Required import:
-    m_e = d_e_remain
+    m_e = np.maximum(-surplus, 0.0)
 
     # National generation (if deployed) covers the required import as far as
     # available; the grid supplies the rest:
     if 'national_generation' in tech_instances:
         v_e_nat = tech_instances['national_generation'].dispatch(m_e)
-        m_e = np.maximum(np.array(m_e) - v_e_nat, 0.0)
+        m_e = np.maximum(m_e - v_e_nat, 0.0)
 
-    #--------------------------------------------------------------------------
-    # Update local renewable tech objects:
-    
-    for tech_key in source_order:
-        tech = tech_instances[tech_key]
-        members = source_members[tech_key]
-        if tech_key in solar_sources:
-            tech.update_v_e_cons([dict_v_e_cons[member] for member in members])
-            tech.update_v_e_exp([dict_v_e_exp[member] for member in members])
-        else:
-            tech.update_v_e_cons(dict_v_e_cons[tech_key])
-            tech.update_v_e_exp(dict_v_e_exp[tech_key])
-
-    #--------------------------------------------------------------------------
     # Update import:
-    tech_grid_supply.add_m_e(np.array(m_e))
+    tech_instances['grid_supply'].add_m_e(m_e)
 
 # def update_m_e(m_e_new, df_scen):
 
@@ -373,7 +397,9 @@ def electricity_balance_test(scen_techs,
 
     df_scen = dem_helper.add_missing_keys(df_scen)
         
-    electricity_consumption = df_scen['d_e'] + df_scen['u_e_bes'] + df_scen['f_e']
+    # The export of the generators is not in v_e_*_cons; only the export that is
+    # not assigned to a generator (f_e_other) is on the consumption side:
+    electricity_consumption = df_scen['d_e'] + df_scen['u_e_bes'] + df_scen['f_e_other']
     
     electricity_generation = (
                                 # df_scen['v_e_pv_cons']
@@ -400,7 +426,7 @@ def electricity_balance_test(scen_techs,
                                 + df_scen['u_e_wguh']# TEMPORARY!!!
                                 + df_scen['u_e_hydp']
                                 + df_scen['u_e_bes']
-                                + df_scen['f_e']
+                                + df_scen['f_e_other']
                                 )
     
     electricity_baseline_demand = df_scen['d_e_baseline']
@@ -469,6 +495,13 @@ def electricity_balance_test(scen_techs,
         
     pv_potential = df_scen['v_e_pvrooftop_pot'] # installed and additional potential
     
+    # Export through the grid (f_e): export of the generators without their
+    # direct export, and export that is not assigned to a generator:
+    grid_export_split = df_scen['f_e_other'] + sum(
+        df_scen[f'v_e_{key}_exp'] - df_scen[f'v_e_{key}_exp_direct']
+        for key in ['pvrooftop', 'pvalpine', 'wp', 'bm', 'hydro']
+        )
+
     wp_generation = df_scen['v_e_wp']
     
     wp_generation_split = df_scen['v_e_wp_cons'] + df_scen['v_e_wp_exp']
@@ -548,6 +581,9 @@ def electricity_balance_test(scen_techs,
         df_scen['m_e'],
         (df_scen['v_e_nat_pot'] - df_scen['v_e_nat']).clip(lower=0)
         ).max()
+
+    # Export through the grid is completely assigned:
+    dict_diff_max[14] = abs(df_scen['f_e'] - grid_export_split).max()
 
     for nr, diff_max in dict_diff_max.items():
         if nr == 13:

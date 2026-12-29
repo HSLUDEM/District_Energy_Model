@@ -114,7 +114,7 @@ grid_export:
 
 The split columns and their annual sums (`_yr`) exist only if `tech_tariffs` is set. The cost module (`Kostenmodul`) books the revenue of all exits under `grid_export` (`energy_costs` = minus the sum over all exits of export × tariff). The built-in comparison of the optimiser's totals with the cost module covers it.
 
-`v_e_<tech>_cons` and `v_e_<tech>_exp` keep their meaning. After an optimisation, `v_e_<tech>_exp` is the direct (unpaid) export only, and `v_e_<tech>_cons` also contains the electricity of that technology that is exported through the grid. The paid export of a technology with its own tariff is in `f_e_<tech>`.
+`v_e_<tech>_exp` contains the direct export and the export through the grid, `v_e_<tech>_cons` only the local use. The export through the exit of a technology with its own tariff is assigned to this technology; the export through the general exit is split among the generators as set in `electricity_export_allocation`. See doc/electricity_export_allocation.md.
 
 ## 6. Expected behaviour
 
@@ -196,7 +196,7 @@ In all optimisations, the exits add up exactly to `f_e`, no exit exceeds its tec
 - **Swaps through storage.** If import is cheaper than a technology tariff in some hours, the optimiser can store cheap import and book the technology's generation of other hours as exported (tests "Cheap night import and battery"). The result check (3) only sees import and export in the same hour and does not detect this. The check before the optimisation (1b) warns about it; it is conservative (storage losses are ignored).
 - **Simulations.** Simulations do not pay for exports at all, before and after this feature: `grid_export` `f_e` is only set from optimisation results. Confirmed in a 365-day simulation of Allschwil with PV integration: rooftop PV exports 30.5 GWh, `f_e` is 0 and the revenue is 0 CHF (about 1.83 MCHF at 0.06 CHF/kWh). This is a separate fix.
 - **Direct export route.** The direct route (`export_carrier`, `export_subsidy`) is unchanged. It bypasses the grid connection limit (`grid_supply` `kW_max`), as before.
-- **Reporting.** After an optimisation, `v_e_<tech>_cons` still contains the technology's electricity exported through the grid (Section 5).
+- **Reporting.** Results of versions without the column `f_e_other` still contain the electricity exported through the grid in `v_e_<tech>_cons` (see doc/electricity_export_allocation.md, Section 5).
 
 ## 10. Implementation
 

@@ -23,7 +23,7 @@ from numbers import Number
 from pathlib import Path
 from typing import List, Dict, Any
 
-# from district_energy_model import dem_constants as C
+from district_energy_model import dem_constants as C
 from district_energy_model import dem_hp_cop_calculation
 
 class _ConfigLoader(yaml.SafeLoader):
@@ -892,9 +892,6 @@ def validate_scenario_battery_plus_thermal_energy_storage(scen_techs,
     a legacy single-storage scenario runs through this scenario). This
     function does not change the configuration.
 
-    ``electricity_supply_order`` must include all deployed supported local
-    generators; absent supported names may remain in the list and are skipped.
-    Grid supply and storage units are not local generators in this list.
     ``storage_priority`` contains charge and discharge orders, each listing
     bes and tes_decentralised exactly once. Disabled storage units remain in
     the configured lists and are skipped during dispatch.
@@ -954,18 +951,6 @@ def validate_scenario_battery_plus_thermal_energy_storage(scen_techs,
         value = settings.get('deployment')
         if not isinstance(value, bool):
             fail(f"{tech}.deployment must be a boolean.")
-        return value
-
-    def ordered_sources(key, supported):
-        value = config.get(key)
-        if not isinstance(value, list) or any(
-                not isinstance(item, str) for item in value):
-            fail(f'{key} must be a list of technology names.')
-        if len(value) != len(set(value)):
-            fail(f'{key} contains duplicate technologies.')
-        unknown = sorted(set(value) - set(supported))
-        if unknown:
-            fail(f'{key} contains unknown or unsupported technologies: {unknown}.')
         return value
 
     # Sizes and initial charges of this scenario (not the technologies'
@@ -1050,16 +1035,6 @@ def validate_scenario_battery_plus_thermal_energy_storage(scen_techs,
     if (isinstance(factor, bool) or not isinstance(factor, (int, float))
             or not math.isfinite(factor) or factor < 1):
         fail('heat_pump_tes_capacity_factor must be a finite number >= 1.')
-
-    generators = ('solar_pvrooftop', 'solar_pvalpine', 'wind_power',
-                  'biomass', 'hydro_power')
-    order = ordered_sources('electricity_supply_order', generators)
-    active_generators = {tech for tech in generators if deployed(tech)}
-    missing = sorted(active_generators - set(order))
-    # Keep disabled/absent supported names in the order so deployment changes
-    # do not require rewriting it; the mix function skips absent objects.
-    if missing:
-        fail(f'electricity_supply_order omits deployed generators: {missing}.')
 
     if tes_active:
         # As in the TES-only scenario, discharge always replaces HP heat;
@@ -2303,9 +2278,11 @@ def add_missing_keys(df_scen, tes_sites_plotting_inf = {}):
         'v_e_pvrooftop',
         'v_e_pvrooftop_cons',
         'v_e_pvrooftop_exp',
+        'v_e_pvrooftop_exp_direct',
         'v_e_pvalpine',
         'v_e_pvalpine_cons',
         'v_e_pvalpine_exp',
+        'v_e_pvalpine_exp_direct',
         'u_e_bes',
         'v_e_bes',
         'q_e_bes',
@@ -2414,6 +2391,59 @@ def check_grid_inputs(scen_techs):
             "doc/grid_export_tech_tariffs.md).",
             UserWarning,
             stacklevel=2,
+            )
+
+
+def check_electricity_export_allocation(scen_techs):
+    """
+    Check the input electricity_export_allocation (split of the electricity
+    export among the generators, see dem_energy_balance.allocate_export).
+
+    merit_order can contain the generators C.EXPORT_GENERATORS and
+    C.EXPORT_GENERATORS_OTHER. Deployed generators of C.EXPORT_GENERATORS must
+    be listed. All others that are not listed come after the listed ones, i.e.
+    they are exported first.
+
+    Parameters
+    ----------
+    scen_techs : dict
+        Dictionary with the scenario inputs.
+
+    Raises
+    ------
+    ValueError
+        If the input is not valid.
+    """
+    name = 'electricity_export_allocation'
+    settings = scen_techs[name]
+
+    method = settings['method']
+    if method not in C.EXPORT_ALLOCATION_METHODS:
+        raise ValueError(
+            f"{name}.method: unknown method {method!r}. "
+            f"Options: {list(C.EXPORT_ALLOCATION_METHODS)}."
+            )
+
+    merit_order = settings['merit_order']
+    if (not isinstance(merit_order, list)
+            or any(not isinstance(tech, str) for tech in merit_order)):
+        raise ValueError(f"{name}.merit_order must be a list of technology names.")
+    if len(merit_order) != len(set(merit_order)):
+        raise ValueError(f"{name}.merit_order contains duplicate technologies.")
+    allowed = C.EXPORT_GENERATORS + C.EXPORT_GENERATORS_OTHER
+    unknown = sorted(set(merit_order) - set(allowed))
+    if unknown:
+        raise ValueError(
+            f"{name}.merit_order contains unknown technologies: {unknown}. "
+            f"Allowed technologies: {list(allowed)}."
+            )
+    missing = [
+        tech for tech in C.EXPORT_GENERATORS
+        if scen_techs[tech]['deployment'] and tech not in merit_order
+        ]
+    if missing:
+        raise ValueError(
+            f"{name}.merit_order omits deployed generators: {missing}."
             )
 
 

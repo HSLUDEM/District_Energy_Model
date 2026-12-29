@@ -29,6 +29,7 @@ import numpy as np
 
 from district_energy_model import dem_calliope_cc
 from district_energy_model import dem_constants as C
+from district_energy_model import dem_energy_balance
 from district_energy_model import dem_solar_preprocessing_switzerland
 from district_energy_model.techs.dem_tech_grid_export import (
     TECH_TARIFF_TECHS, get_tech_tariff_dem_tech
@@ -2202,6 +2203,10 @@ class CalliopeOptimiser:
                 self.tech_grid_export.update_f_e_exits(f_e, dict_f_e_tech)
                 self.__check_grid_export_tech_results(opt_results, dict_f_e_tech)
 
+            # Assign the export through the grid to the generators (so far,
+            # their export only contains the direct export):
+            self.__allocate_grid_export()
+
         # -------------------
         # National generation:
         if 'national_generation' in self.tech_list:
@@ -4113,6 +4118,160 @@ class CalliopeOptimiser:
         if self.ev_flex_flag:
             storages.append('EV flexibility')
         return storages
+
+    def __allocate_grid_export(self):
+        """
+        Assign the electricity exported through the grid (f_e) to the
+        generators, and update their export and local use (v_e_*_exp,
+        v_e_*_cons). To be called after the generation, the direct export
+        (carrier_export) and the grid export of all technologies are updated.
+
+        1. The export through the exit of a technology with own feed-in
+           tariff (grid_export -> tech_tariffs) belongs to this technology.
+        2. The export through the general exit is split among the generators
+           as set in electricity_export_allocation (see
+           dem_energy_balance.allocate_export).
+        3. The rest is not assigned: export of batteries (they are assumed to
+           cover local demand before the generators do), and of generators
+           without own export column (C.EXPORT_GENERATORS_OTHER). It is
+           stored in f_e_other.
+
+        Does not change the optimisation results (total export, import, costs).
+        """
+        method = self.scen_techs['electricity_export_allocation']['method']
+        merit_order = self.scen_techs['electricity_export_allocation']['merit_order']
+
+        # Generation and direct export of each unit of the generators. The
+        # units are named as in Calliope (see matches_grid_export_tech); the
+        # occupied and unoccupied part of a roof group are one unit:
+        v_e = {}
+        v_e_direct = {}
+        techs_pv = {}
+        if 'solar_pvrooftop' in self.tech_list:
+            techs_pv['solar_pvrooftop'] = self.tech_solar_pvrooftop
+        if 'solar_pvalpine' in self.tech_list:
+            techs_pv['solar_pvalpine'] = self.tech_solar_pvalpine
+        for generator, tech in techs_pv.items():
+            names = [
+                f'{generator}_installation_{i}_occupied'
+                for i in range(tech.get_num_installations())
+                ]
+            v_e[generator] = dict(zip(names, tech.get_v_e_from_installations()))
+            v_e_direct[generator] = dict(
+                zip(names, tech.get_v_e_exp_direct_from_installations())
+                )
+        if 'wind_power' in self.tech_list:
+            v_e['wind_power'] = {'wind_power_unit': self.tech_wind_power.get_v_e()}
+            v_e_direct['wind_power'] = {
+                'wind_power_unit': self.tech_wind_power.get_v_e_exp_direct()
+                }
+        if 'biomass' in self.tech_list:
+            v_e['biomass'] = {}
+            v_e_direct['biomass'] = {}
+            for name in ['anaerobic_digestion_chp', 'wood_gasification_chp']:
+                if name in self.tech_list:
+                    tech = getattr(self, f'tech_{name}')
+                    v_e['biomass'][name] = tech.get_v_e()
+                    v_e_direct['biomass'][name] = tech.get_v_e_exp()
+        if 'hydro_power' in self.tech_list:
+            v_e['hydro_power'] = {'hydro_power': self.tech_hydro_power.get_v_e()}
+            v_e_direct['hydro_power'] = {
+                'hydro_power': self.tech_hydro_power.get_v_e_exp_direct()
+                }
+        for generator, name in {
+                'chp_gt': 'chp_gt_new',
+                'gas_turbine_cp': 'gas_turbine_cp_exist',
+                'steam_turbine': 'steam_turbine_exist',
+                'waste_to_energy': 'waste_to_energy_exist',
+                }.items():
+            if generator in self.tech_list:
+                # Their export_carrier is heat or steam (no direct export of
+                # electricity):
+                v_e[generator] = {name: getattr(self, f'tech_{generator}').get_v_e()}
+                v_e_direct[generator] = {name: np.zeros(len(v_e[generator][name]))}
+
+        f_e = self.tech_grid_export.get_f_e()
+        remaining = { # electricity that can still be exported through the grid
+            (generator, name): v_e[generator][name] - v_e_direct[generator][name]
+            for generator in v_e for name in v_e[generator]
+            }
+        share = {unit: np.zeros(len(f_e)) for unit in remaining}
+
+        def assign(units_export):
+            for unit, export in units_export.items():
+                share[unit] = share[unit] + export
+                remaining[unit] = remaining[unit] - export
+
+        def split_among_units(units, export, generator_method):
+            assign(dem_energy_balance.allocate_export(
+                {unit: remaining[unit] for unit in units},
+                export, generator_method, units
+                ))
+
+        # 1. Exits of technologies with own feed-in tariff:
+        for exit_tech in self.grid_export_techs:
+            units = [
+                unit for unit in remaining
+                if matches_grid_export_tech(exit_tech, unit[1])
+                ]
+            split_among_units(
+                units, self.tech_grid_export.get_f_e_tech(exit_tech), method
+                )
+
+        # 2. General exit: split among the generators, then among their units
+        # (biomass plants: in proportion to their generation):
+        dict_units = {
+            generator: [(generator, name) for name in v_e[generator]]
+            for generator in v_e
+            }
+        dict_f_e = dem_energy_balance.allocate_export(
+            {
+                generator: sum(
+                    (np.maximum(remaining[unit], 0.0) for unit in units),
+                    np.zeros(len(f_e))
+                    )
+                for generator, units in dict_units.items()
+                },
+            self.tech_grid_export.get_f_e_default(),
+            method,
+            merit_order
+            )
+        for generator, units in dict_units.items():
+            split_among_units(
+                units, dict_f_e[generator],
+                'pro_rata' if generator == 'biomass' else method
+                )
+
+        # Update the technologies:
+        f_e_other = f_e.copy()
+        for generator in C.EXPORT_GENERATORS:
+            if generator not in v_e:
+                continue
+            units = dict_units[generator]
+            direct = [v_e_direct[generator][name] for _, name in units]
+            exp = [d + share[unit] for d, unit in zip(direct, units)]
+            cons = [v_e[generator][name] - x for (_, name), x in zip(units, exp)]
+            for unit in units:
+                f_e_other = f_e_other - share[unit]
+
+            if generator in techs_pv:
+                techs_pv[generator].update_v_e_cons(cons)
+                techs_pv[generator].update_v_e_exp(exp, direct)
+                continue
+
+            if generator == 'biomass':
+                tech = self.tech_biomass
+                for (_, name), x in zip(units, exp):
+                    getattr(self, f'tech_{name}').update_v_e_exp(x)
+            elif generator == 'wind_power':
+                tech = self.tech_wind_power
+            else:
+                tech = self.tech_hydro_power
+            zeros = np.zeros(len(f_e))
+            tech.update_v_e_cons(sum(cons, zeros))
+            tech.update_v_e_exp(sum(exp, zeros), sum(direct, zeros))
+
+        self.tech_grid_export.update_f_e_other(f_e_other)
 
     def __check_grid_export_tech_results(self, opt_results, dict_f_e_tech):
         """

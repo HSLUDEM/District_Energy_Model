@@ -802,7 +802,7 @@ keys_add_negative_if_available = [
     'v_h_st_wbsg_waste',
     'v_h_solarthermalrooftop_exp',
     'u_hlt_hpcplt',
-    'f_e',
+    'f_e_other', # f_e also contains the export of the generators (v_e_*_exp)
     # 'dq_h_vs_pos_tot',
     # 'u_h_vs_tot',
     # 'u_h_vs_hp',
@@ -840,7 +840,7 @@ electricity_balance_y=[
     'm_e_ch_other',
     'm_e_cbimport',
     'd_e_unmet',
-    'f_e_negative'
+    'f_e_other_negative'
     ]
     
 electricity_balance_legend_labels = [
@@ -870,7 +870,7 @@ electricity_balance_legend_labels = [
     'CH other',
     'Cross-border import',
     'Unmet demand',
-    'Exported electricity'
+    'Other exported electricity'
     ]
 
 electricity_balance_colors = [
@@ -5364,8 +5364,10 @@ def plot_sankey_total(df_scen,
     outputs_inverted = ['d_e_unmet', 'd_h_unmet']
 
     #export streams
-    export_streams = ['v_e_aguc_exp', 'v_e_bm_exp', 'v_e_hydro_exp', 'v_e_pv_exp', 'v_e_pvrooftop_exp', 'v_e_pvalpine_exp', 'v_e_wguc_exp', 'v_e_wp_exp', 
-                      'v_h_chpgt_waste', 'v_h_st_wbsg_waste', 'v_h_st_gtcp_waste', 'f_e']
+    # (v_e_bm_exp contains v_e_aguc_exp and v_e_wguc_exp; f_e_other is the export
+    # through the grid that is not in v_e_*_exp)
+    export_streams = ['v_e_bm_exp', 'v_e_hydro_exp', 'v_e_pv_exp', 'v_e_pvrooftop_exp', 'v_e_pvalpine_exp', 'v_e_wp_exp', 
+                      'v_h_chpgt_waste', 'v_h_st_wbsg_waste', 'v_h_st_gtcp_waste', 'f_e_other']
     # heat_wastes = []
 
     listOfAllNodes = link_nodes_to_consider + carriers + inputs + outputs + outputs_inverted + ["env_heat"] + exports + distinct_tes_sites
