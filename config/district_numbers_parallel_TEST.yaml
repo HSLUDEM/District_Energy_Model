@@ -1,0 +1,15 @@
+# Municipalities (BFS numbers) to be simulated with src/run_dem_local_parallel.py.
+# Source: BFS, Gemeindestand 01.01.2026 (Gemeindestand_2026.xlsx), 2110 municipalities.
+district_number:
+- 230
+- 261
+- 351
+- 448
+- 1002
+- 1061
+- 2613
+- 2762
+- 5929
+- 6056
+- 6076
+- 6753
