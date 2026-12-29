@@ -10,6 +10,7 @@
 - Keep changes focused on the requested task. Do not modify unrelated functionality or files.
 - Explain relevant technical decisions and identify limitations or unresolved questions.
 - Use British English
+- You may read and work across all folders of the workspace: `District_Energy_Model` (`~/GitHub/District_Energy_Model`), `DEM_pre_processing` (`~/GitLab/edge/DEM_pre_processing`) and `DEM_post_processing` (`~/GitLab/edge/DEM_post_processing`).
 
 ## 2. Scientific and Modelling Documentation
 
