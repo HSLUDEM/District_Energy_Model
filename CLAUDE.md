@@ -72,6 +72,20 @@ The implementation documentation must reflect the actual code. Do not document i
 
 If a full-year optimisation cannot be executed because of missing data, computational limitations or other constraints, inform the user and explain what remains unverified.
 
+### 4.1 Working in a New Git Worktree
+
+A new worktree does not contain the Git-ignored local files. You may read the `data/`, `config/`, `doc/` and `OREES_study_root_dir/` folders of the main `District_Energy_Model` worktree (`~/GitHub/District_Energy_Model`).
+
+- **Never modify, overwrite or delete files in these folders of the main worktree** when working in another worktree.
+- **Input data:** Symlink the input folders (`master_data`, `electricity`, `heat`, `tech_solar_pv`, `tech_wind_power`, `weather_data`) from the main worktree into the worktree's `data/` folder instead of copying them.
+- **Cache:** Create `data/community_data/` in the worktree as a real, empty folder. Do not symlink it, because simulation runs write to it.
+- **OREES study:** `OREES_study_root_dir/` is a separate root folder with its own `data/` and `results/`. For OREES tests, create it in the worktree and apply the same rules to its `data/` folder; also symlink `national_generation`. Create `results/` as a real folder and never symlink it.
+- **Configuration files:** Copy the Git-ignored configuration files required for testing into the worktree's `config/` folder. Do not symlink them. Do not overwrite files that are tracked by Git in the worktree.
+- **Documentation:** Write new or updated documentation in the worktree's `doc/` folder. To update a Git-ignored document, first copy it from the main worktree.
+- **Changes to input data:** If a test requires modified input data, replace the corresponding symlink with a copy in the worktree and modify only the copy.
+- Keep all test outputs inside the worktree.
+- State in the completion report which data and configuration files from the main worktree were used.
+
 ## 5. Bug Fixing and Documentation
 
 Every bug fix must have its own documentation file saved in the repository's `doc/bug_fixing/` directory.
