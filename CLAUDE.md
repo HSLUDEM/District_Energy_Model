@@ -86,6 +86,19 @@ A new worktree does not contain the Git-ignored local files. You may read the `d
 - Keep all test outputs inside the worktree.
 - State in the completion report which data and configuration files from the main worktree were used.
 
+### 4.2 Memory Monitoring and Optimisation Resource Limits
+
+- **Monitor system-wide RAM usage continuously** when running computationally intensive tasks, particularly energy-system optimisations and simulations.
+- Before starting an optimisation, check the currently available system memory.
+- Do not start an optimisation if system RAM usage is already at or above **85%**.
+- During optimisation, monitor memory usage regularly.
+- **Abort running optimisation processes if system RAM usage reaches or exceeds 85%.** Terminate the relevant optimisation process cleanly where possible.
+- Do not terminate unrelated processes or other agents' optimisation runs without explicit authorisation.
+- After aborting an optimisation, report the reason, the observed memory usage and the affected process.
+- Do not automatically restart an aborted optimisation. First assess the cause of the memory pressure and inform the user.
+- When running multiple agents or optimisation processes in parallel, account for their combined memory consumption. Avoid starting additional optimisations if doing so risks exceeding the memory threshold.
+- Distinguish between physical RAM usage and swap usage. Do not treat swap space as additional available physical RAM.
+
 ## 5. Bug Fixing and Documentation
 
 Every bug fix must have its own documentation file saved in the repository's `doc/bug_fixing/` directory.
