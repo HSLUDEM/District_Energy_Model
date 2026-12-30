@@ -9,8 +9,45 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from district_energy_model.input_files.inputs import (
+    BFS_STOCK_COUNTS, BFS_2026_PERCENT, BFE_FUTURE_STOCK_MILLIONS,
+)
+
 
 DRIVES = ('petrol', 'diesel', 'bev', 'phev_petrol', 'phev_diesel')
+
+
+def default_shares_for_year(simulation_year):
+    """Return national stock-based percentages for a supported model year.
+
+    Stock shares approximate vehicle-km shares (equal distance per vehicle).
+    FCEV are redistributed proportionally to all modelled drives by normalising
+    the non-FCEV values. Future ICE uses the fixed BFS 2026 petrol/diesel ratio.
+    Default PHEV are all petrol, including historical diesel PHEV observations.
+    """
+    supported = (*BFS_STOCK_COUNTS, 2026, *BFE_FUTURE_STOCK_MILLIONS)
+    if (isinstance(simulation_year, (bool, str))
+            or not isinstance(simulation_year, (int, np.integer))
+            or simulation_year not in supported):
+        raise ValueError(
+            f'No default mobility mix for simulation year {simulation_year!r}. '
+            f'Supported years: {sorted(supported)}. '
+            'Provide a complete mobility.baseline_shares_percent to override.')
+    if simulation_year in BFS_STOCK_COUNTS:
+        pc, ph, dc, dh, hp, hd, bev = BFS_STOCK_COUNTS[simulation_year]
+        values = {'petrol': pc + ph, 'diesel': dc + dh,
+                  'bev': bev, 'phev_petrol': hp + hd}
+    elif simulation_year == 2026:
+        values = dict(BFS_2026_PERCENT)
+    else:
+        ice, phev, bev, _hydrogen = BFE_FUTURE_STOCK_MILLIONS[simulation_year]
+        petrol_fraction = (BFS_2026_PERCENT['petrol']
+                           / (BFS_2026_PERCENT['petrol'] + BFS_2026_PERCENT['diesel']))
+        values = {'petrol': ice * petrol_fraction,
+                  'diesel': ice * (1 - petrol_fraction),
+                  'bev': bev, 'phev_petrol': phev}
+    total = sum(values.values())
+    return {drive: 100 * values.get(drive, 0.0) / total for drive in DRIVES}
 
 
 def _positive(parameters, name, allow_zero=False):

@@ -102,6 +102,16 @@ def _config_template_child(tmpl, key):
         return {}
     return tmpl.get(key, {})
 
+
+def _is_mobility_mix_path(path):
+    """A mix is a complete override or an automatic-selection sentinel.
+
+    Replace this field as a whole: merging {} would retain a stale mix, and
+    merging individual shares could silently combine two different mixes.
+    Validation of explicit shares remains in dem_mobility.
+    """
+    return tuple(path) == ('mobility', 'baseline_shares_percent')
+
 def expand_list_parameters(tech_dict, tech_name):
     """
     Split a tech dict whose parameters may be lists into one dict per
@@ -155,6 +165,8 @@ def update_scen_techs_from_config(scen_techs: Dict[str, Any],
       other downstream keys in scen_techs are kept as-is.
     - Exception: keys in dicts that are empty by default (see
       _add_new_config_key).
+    - mobility.baseline_shares_percent is replaced as a whole, including
+      transitions between an explicit mix and automatic selection (None/{}).
 
     Parameters
     ----------
@@ -191,6 +203,10 @@ def update_scen_techs_from_config(scen_techs: Dict[str, Any],
                     f"Allowed keys: {sorted(scen_node.keys())}"
                 )
 
+            if _is_mobility_mix_path(new_path):
+                scen_node[key] = _normalise_inf(copy.deepcopy(cfg_value))
+                continue
+
             if isinstance(cfg_value, dict):
                 # Expect a nested dict in scen_node at the same key
                 if not isinstance(scen_node[key], dict):
@@ -220,6 +236,8 @@ def update_scen_techs_from_yaml(input_files_dir, scen_techs):
     2) Individual files named after a top-level key in scen_techs (e.g., 'simulation.yaml')
        are then applied, again only replacing/adding the listed subkeys in
        scen_techs[top_key]. These per-technology files override values from 'technologies.yaml'.
+    3) mobility.baseline_shares_percent replaces the previous mix as a whole;
+       None/{} restore automatic year selection.
 
     Parameters
     ----------
@@ -234,11 +252,14 @@ def update_scen_techs_from_yaml(input_files_dir, scen_techs):
         Updated dictionary (same object).
     """
 
-    def deep_merge(dst, src):
+    def deep_merge(dst, src, path):
         """Recursively merge src into dst."""
         for k, v in src.items():
-            if isinstance(v, dict) and isinstance(dst.get(k), dict):
-                deep_merge(dst[k], v)
+            new_path = path + (k,)
+            if _is_mobility_mix_path(new_path):
+                dst[k] = copy.deepcopy(v)
+            elif isinstance(v, dict) and isinstance(dst.get(k), dict):
+                deep_merge(dst[k], v, new_path)
             else:
                 dst[k] = v
 
@@ -246,7 +267,7 @@ def update_scen_techs_from_yaml(input_files_dir, scen_techs):
 
     # helper to validate that all keys in src already exist in dst
     # (exceptions: see _add_new_config_key)
-    def _validate_keys_exist(dst, src, tmpl, *, context):
+    def _validate_keys_exist(dst, src, tmpl, *, context, path):
         if not isinstance(src, dict):
             return
         for k, v in src.items():
@@ -255,10 +276,14 @@ def update_scen_techs_from_yaml(input_files_dir, scen_techs):
                     continue # key in a dict that is empty by default
             if k not in dst:
                 raise KeyError(f"{context}: unknown key '{k}'. Allowed keys: {sorted(dst.keys())}")
+            new_path = path + (k,)
+            if _is_mobility_mix_path(new_path):
+                continue  # Complete replacement; dem_mobility validates the mix.
             if isinstance(v, dict):
                 if not isinstance(dst.get(k), dict):
                     raise KeyError(f"{context}: key '{k}' is not a dict in scen_techs, cannot have subkeys.")
-                _validate_keys_exist(dst[k], v, _config_template_child(tmpl, k), context=f"{context}.{k}")
+                _validate_keys_exist(dst[k], v, _config_template_child(tmpl, k),
+                                     context=f"{context}.{k}", path=new_path)
 
     input_dir = Path(input_files_dir)
     if not input_dir.exists():
@@ -298,9 +323,10 @@ def update_scen_techs_from_yaml(input_files_dir, scen_techs):
                     subcontent,
                     templates[top_key],
                     context=f"{techs_path.name}:{top_key}",
+                    path=(top_key,),
                 )
                 
-                deep_merge(scen_techs[top_key], subcontent)
+                deep_merge(scen_techs[top_key], subcontent, (top_key,))
             break  # Only one of .yaml/.yml is needed
 
     # 2) Apply individual per-technology files (override technologies.yaml where overlapping).
@@ -337,9 +363,10 @@ def update_scen_techs_from_yaml(input_files_dir, scen_techs):
             content,
             templates[top_key],
             context=f"{file.name}:{top_key}",
+            path=(top_key,),
         )
 
-        deep_merge(scen_techs[top_key], content)
+        deep_merge(scen_techs[top_key], content, (top_key,))
 
     return scen_techs
 

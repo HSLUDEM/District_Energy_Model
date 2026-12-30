@@ -779,7 +779,8 @@ class DistrictEnergyModel:
         """Set up baseline traffic independently of the scenario switch."""
         dem_scenarios.configure_mobility(
             self.energy_demand, scen_techs, self.supply,
-            self.__get_mobility_reference(scen_techs))
+            self.__get_mobility_reference(scen_techs),
+            simulation_year=self.simulation_year)
 
     def __allocate_fuel_imports(self):
         """
@@ -1206,7 +1207,8 @@ class DistrictEnergyModel:
             scen_techs=scen_techs,
             tech_instances=self.tech_instances,
             supply=self.supply,
-            reference_profiles=self.__get_mobility_reference(scen_techs))
+            reference_profiles=self.__get_mobility_reference(scen_techs),
+            simulation_year=self.simulation_year)
         if scen_techs.get('mobility', {}).get('enabled', False):
             dem_helper.update_df_results(
                 self.energy_demand, self.supply, self.building_inertia_flex,
