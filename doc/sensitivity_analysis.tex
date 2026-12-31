@@ -1,0 +1,797 @@
+% Sensitivity analysis with DEM: method and implementation.
+% Build: pdflatex sensitivity_analysis.tex (three times)
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[a4paper,margin=25mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{textcomp}
+\usepackage{fancyhdr}
+\usepackage{etoolbox}
+% Width of the section numbers (A1, B2.1) in the table of contents:
+\makeatletter
+\patchcmd{\l@section}{1.5em}{2.4em}{}{}
+\renewcommand*\l@subsection{\@dottedtocline{2}{2.4em}{3.0em}}
+\makeatother
+\usepackage[hidelinks]{hyperref}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\emergencystretch=3em
+
+% Inline code (underscores allowed, line breaks after _ / . -):
+\usepackage{url}
+\def\UrlBreaks{\do\_\do\/\do\.\do\-}
+\DeclareUrlCommand\code{\urlstyle{tt}}
+
+\lstset{
+  basicstyle=\ttfamily\scriptsize,
+  columns=fullflexible,
+  keepspaces=true,
+  frame=single,
+  rulecolor=\color{black!30},
+  backgroundcolor=\color{black!3},
+  xleftmargin=2pt,
+  xrightmargin=2pt,
+  breaklines=true,
+  upquote=true,
+}
+
+% Parts A and B, sections A1, A2, ... (numbering restarts in each part):
+\renewcommand{\thepart}{\Alph{part}}
+\makeatletter\@addtoreset{section}{part}\makeatother
+\renewcommand{\thesection}{\thepart\arabic{section}}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyfoot[L]{\small Sensitivity analysis with DEM}
+\fancyfoot[R]{\small\thepage}
+\renewcommand{\headrulewidth}{0pt}
+
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcommand{\xlow}{x_i^{\min}}
+\newcommand{\xhigh}{x_i^{\max}}
+\newcommand{\xref}{x_i^{\mathrm{ref}}}
+
+\title{Sensitivity analysis with the District Energy Model (DEM)\\[4pt]
+\large Method and implementation}
+\author{}
+\date{31 December 2026}
+
+\begin{document}
+\maketitle
+\thispagestyle{fancy}
+\tableofcontents
+\bigskip
+
+% =============================================================================
+\part{Concept and modelling method}
+% =============================================================================
+
+\section{Purpose and scope}
+
+The results of an energy system optimisation depend on input data that are
+uncertain, such as energy prices, investment costs or the interest rate. The
+sensitivity analysis quantifies how strongly selected model outputs respond to
+these inputs. It answers two questions:
+
+\begin{enumerate}
+\item Which parameters have a relevant influence on an output, and is this
+influence linear and independent of the other parameters? This question is
+addressed by a \emph{screening} with the method of
+Morris~\cite{morris1991,campolongo2007}.
+\item How does an output change over the range of the influential parameters?
+This question is addressed by \emph{parameter sweeps}, in which one or two
+parameters are varied systematically.
+\end{enumerate}
+
+The method treats the optimisation model as a function that can be evaluated
+only at single points. It can therefore be applied to any municipality, year and
+technology configuration of the model, provided that the model is run as a
+single cost optimisation. Every evaluation is a complete optimisation of all
+8760~hours of a year.
+
+\section{The model as a function of the parameters}\label{sec:function}
+
+Let \(\mathbf{x}=(x_1,\dots,x_k)\) denote the \(k\) parameters under study. For
+given \(\mathbf{x}\), the model determines capacities and hourly operation, both
+contained in the vector \(\mathbf{z}\), by solving
+\begin{equation}
+V(\mathbf{x})=\min_{\mathbf{z}\in Z(\mathbf{x})}\;
+C(\mathbf{z};\mathbf{x})+p_{\mathrm{CO_2}}\,E(\mathbf{z};\mathbf{x}),
+\label{eq:opt}
+\end{equation}
+where \(C\) is the total annual cost [CHF/a], \(E\) the annual CO\(_2\) emissions
+[kg/a], \(p_{\mathrm{CO_2}}\) the weight of the emissions, referred to as CO\(_2\)
+price [CHF/kg], and \(Z\) the set of feasible solutions. The investment cost of
+each technology is part of \(C\) as an annuity with the factor
+\begin{equation}
+a(r,n)=\frac{r\,(1+r)^n}{(1+r)^n-1},
+\label{eq:annuity}
+\end{equation}
+with the interest rate \(r\) and the lifetime \(n\) in years. An output of the
+sensitivity analysis is a scalar function of the optimal solution
+\(\mathbf{z}^*(\mathbf{x})\),
+\begin{equation}
+y=f(\mathbf{x})=g\bigl(\mathbf{z}^*(\mathbf{x});\mathbf{x}\bigr).
+\end{equation}
+
+The total system cost reported as an output is \(C(\mathbf{z}^*;\mathbf{x})\). It
+does \emph{not} contain the term \(p_{\mathrm{CO_2}}E\): the CO\(_2\) price
+influences the decisions, but is not a payment included in the cost.
+
+\section{Parameters}
+
+\subsection{Definition}
+
+Each parameter \(x_i\) has a range \([\xlow,\xhigh]\) and a reference value
+\(\xref\), which corresponds to the unchanged model input. A parameter can
+represent several model inputs \(\theta_j\), \(j\in J_i\), which are then changed
+together. Two types are distinguished:
+\begin{align}
+\text{factor:}\quad & \theta_j=x_i\,\theta_j^{0}, & \xref&=1, \label{eq:factor}\\
+\text{value:}\quad & \theta_j=x_i, & \xref&=\theta_j^{0}, \label{eq:value}
+\end{align}
+where \(\theta_j^{0}\) is the input of the reference case. A factor retains the
+ratios between the inputs (e.g.\ between the investment costs of small and large
+PV systems) and the temporal profile of a time series. For comparison across
+parameters, every parameter is normalised to its range,
+\begin{equation}
+u_i=\frac{x_i-\xlow}{\xhigh-\xlow}\in[0,1].
+\label{eq:norm}
+\end{equation}
+
+Combining inputs in one parameter implies that they are fully correlated. This is
+appropriate where they have a common cause, and reduces the number of runs. The
+effect of the individual inputs can then no longer be distinguished.
+
+\subsection{Parameters of the DEM/OREES study}\label{sec:orees-parameters}
+
+Table~\ref{tab:orees} lists the parameters of the DEM/OREES study. All remaining
+inputs, including the profiles and the available energy of national generation,
+are taken from the configuration of this study for the selected year.
+
+\begin{table}[H]
+\centering\small
+\caption{Parameters of the DEM/OREES study (year 2035). Factors are relative to
+the reference input.}\label{tab:orees}
+\begin{tabularx}{\textwidth}{@{}lllL@{}}
+\toprule
+Parameter & Range & Ref. & Model inputs changed together\\
+\midrule
+Import tariff & 0.7--1.5 & 1 & retail tariff of cross-border import and cost of
+electricity from national generation\\
+PV feed-in tariff & 0.5--1.5 & 1 & hourly feed-in tariffs of rooftop PV in all
+three plant size classes\\
+Natural gas price & 0.5--2.0 & 1 & price of all technologies using gas\\
+Heating oil price & 0.5--2.0 & 1 & price of all technologies using oil\\
+CO\(_2\) intensity of import & 0.65--1.4\,\(^{*}\) & 1 & hourly CO\(_2\) intensity
+of cross-border import\\
+CO\(_2\) intensity of district heating & 0.5--1.5\,\(^{*}\) & 1 & CO\(_2\)
+intensity of imported district heat\\
+CO\(_2\) price & 0--0.5 CHF/kg & 0.2 & weight of the emissions in the objective
+function\\
+Heat pump investment cost & 0.5--1.5 & 1 & new installation and one-to-one
+replacement\\
+Battery investment cost & 0.5--1.5 & 1 & cost per kWh of storage capacity\\
+PV investment cost & 0.5--1.5 & 1 & cost per kWp of rooftop PV, all size classes\\
+District heating tariff & 0.5--1.5\,\(^{*}\) & 1 & price of imported district
+heat\\
+Interest rate & 0.01--0.05 & 0.025 & interest rate of all technologies\\
+\bottomrule
+\end{tabularx}
+
+\raggedright\footnotesize \(^{*}\) Proposed range, to be confirmed. The range of
+the CO\(_2\) intensity of import covers the annual means of the available lower and
+upper variants of the time series (0.67 and 1.37 times the base variant), rounded
+outwards.
+\end{table}
+
+The reference costs of national generation follow the retail tariff of the
+municipality. The import tariff and the cost of national generation are therefore
+represented by one parameter. It changes the price level of supplied electricity,
+but not the relative price of the two sources.
+
+\section{Morris screening}\label{sec:morris}
+
+\subsection{Trajectories}
+
+The screening is based on one-at-a-time changes that are repeated at different
+points of the parameter space~\cite{morris1991}. Every normalised parameter
+\(u_i\) is restricted to \(p\) equidistant levels
+\(\{0,\tfrac{1}{p-1},\dots,1\}\), where \(p\) is even. A trajectory starts from a
+randomly selected grid point and consists of \(k\) steps. In every step, exactly
+one parameter, in random order, is increased or decreased by
+\begin{equation}
+\Delta=\frac{p}{2\,(p-1)},
+\label{eq:delta}
+\end{equation}
+so that all levels are used with equal probability. A trajectory thus consists of
+\(k+1\) model runs and yields one elementary effect for each parameter. With
+\(p=4\), a step covers two thirds of the range (\(\Delta=2/3\)).
+
+\subsection{Selection of the trajectories}
+
+In order to cover the parameter space evenly with a small number of trajectories,
+\(N\) trajectories are selected from \(M\gg N\) random candidates such that they
+are far apart~\cite{campolongo2007}. The distance of two trajectories \(m\) and
+\(l\) is the sum of the Euclidean distances of all pairs of their points,
+\begin{equation}
+d_{ml}=\sum_{a=0}^{k}\sum_{b=0}^{k}
+\bigl\lVert\mathbf{u}_m^{(a)}-\mathbf{u}_l^{(b)}\bigr\rVert_2 .
+\end{equation}
+The pair with the largest distance is selected first. Subsequently, the candidate
+with the largest sum of distances to the trajectories already selected is added,
+until \(N\) trajectories are available. This stepwise procedure replaces the
+combinatorial search of the original publication. It has the practical advantage
+that the selection of \(N\) trajectories is contained in the selection of \(N+1\),
+so that a study can be extended without discarding completed runs.
+
+\subsection{Elementary effects and sensitivity indices}
+
+For the step of trajectory \(m\) in which parameter \(i\) changes from
+\(\mathbf{u}\) to \(\mathbf{u}\pm\Delta\,\mathbf{e}_i\), the elementary effect on
+output \(y\) is
+\begin{equation}
+\mathrm{EE}_i^{(m)}=
+\frac{y(\mathbf{u}\pm\Delta\,\mathbf{e}_i)-y(\mathbf{u})}{\pm\Delta}.
+\label{eq:ee}
+\end{equation}
+Because of the normalisation in Eq.~\eqref{eq:norm}, an elementary effect has the
+unit of the output and represents the change extrapolated to the entire range of
+the parameter. The following indices are calculated from the \(N\) effects:
+\begin{align}
+\mu_i&=\frac{1}{N}\sum_{m=1}^{N}\mathrm{EE}_i^{(m)}, \\
+\mu_i^{*}&=\frac{1}{N}\sum_{m=1}^{N}\bigl|\mathrm{EE}_i^{(m)}\bigr|, \\
+\sigma_i&=\sqrt{\frac{1}{N-1}\sum_{m=1}^{N}
+\bigl(\mathrm{EE}_i^{(m)}-\mu_i\bigr)^2}.
+\end{align}
+
+The index \(\mu^{*}\) measures the overall influence and is used for ranking. A
+comparison of \(\mu\) and \(\mu^{*}\) shows the direction: \(|\mu_i|=\mu_i^{*}\)
+indicates that the effect has the same sign everywhere. A large \(\sigma\)
+relative to \(\mu^{*}\) indicates that the effect depends on the position in the
+parameter space, i.e.\ that it is non-linear or that the parameter interacts with
+others. The two causes cannot be distinguished by the screening.
+
+The precision of \(\mu_i^{*}\) is expressed by a 95\,\% confidence interval obtained
+by bootstrapping: \(N\) effects are drawn with replacement 1000 times, and the 2.5th
+and 97.5th percentiles of the resulting means are reported.
+
+\subsection{Number of runs}
+
+The screening of one municipality requires
+\begin{equation}
+n_{\mathrm{Morris}}=N\,(k+1)+1
+\end{equation}
+runs including the reference run. With \(N=15\) and \(k=12\), this amounts to
+196~runs per municipality.
+
+\section{Parameter sweeps}\label{sec:sweeps}
+
+The sweeps comprise up to four blocks:
+
+\begin{enumerate}
+\item \textbf{Sweep of every parameter.} Each parameter takes equidistant values
+over its range, while all others remain at their reference values.
+\item \textbf{Fine sweep.} Selected parameters are varied with a higher resolution
+in order to locate thresholds at which technologies enter or leave the optimal
+solution.
+\item \textbf{Conditional sweep.} A parameter is varied while a second one is held
+at its lowest and at its highest value. A difference in the slope or the position
+of a threshold reveals an interaction of the two parameters.
+\item \textbf{Two-dimensional grid.} All combinations of the values of two
+parameters are evaluated.
+\end{enumerate}
+
+The parameters of blocks 2 to 4 are selected on the basis of the screening. For
+each output, the sweeps are summarised by the range over each parameter,
+\begin{equation}
+R_i=\max_{x_i}\,f(x_i,\mathbf{x}_{\sim i}^{\mathrm{ref}})
+-\min_{x_i}\,f(x_i,\mathbf{x}_{\sim i}^{\mathrm{ref}}),
+\end{equation}
+where \(\mathbf{x}_{\sim i}^{\mathrm{ref}}\) denotes the reference values of all
+other parameters. The ranges are presented as a tornado chart. In contrast to
+\(\mu^{*}\), \(R_i\) is valid only in the vicinity of the reference case.
+
+\section{Expected behaviour of the optimum}\label{sec:theory}
+
+The structure of the optimisation problem allows the results to be verified.
+Suppose a parameter \(x\) enters the objective function linearly, i.e.\ the
+objective is \(\alpha(\mathbf{z})+x\,\beta(\mathbf{z})\), and does not affect the
+feasible set \(Z\). Then
+\begin{equation}
+V(x)=\min_{\mathbf{z}\in Z}\;\alpha(\mathbf{z})+x\,\beta(\mathbf{z})
+\label{eq:concave}
+\end{equation}
+is the lower envelope of linear functions and hence concave in \(x\), also if
+\(Z\) contains integer variables. Where \(V\) is differentiable, its slope is
+\(\beta(\mathbf{z}^*)\); at the optimum, \(\beta\) does not increase with
+\(x\)~\cite{milgrom2002}. This has the following consequences:
+
+\begin{itemize}
+\item If a price or cost increases, the objective value does not decrease, and its
+increase becomes progressively smaller, since the optimal solution avoids the more
+expensive input.
+\item If the feed-in tariff increases, the objective value does not increase, and
+the remunerated export does not decrease.
+\item If the CO\(_2\) price increases, the emissions do not increase, and the
+reported total cost \(C\) does not decrease.
+\end{itemize}
+
+The interest rate enters through the annuity factor in Eq.~\eqref{eq:annuity},
+which increases with \(r\) but is not linear. The objective value is therefore
+non-decreasing in \(r\), but not necessarily concave. The statements hold for the
+objective value; other outputs, e.g.\ the capacity of a single technology, may
+respond non-monotonically or abruptly.
+
+\section{Outputs}\label{sec:outputs}
+
+Table~\ref{tab:outputs} defines the outputs of the DEM/OREES study. The hourly
+quantities \(P_t\) are mean powers [kW] in hour \(t\), which are numerically equal
+to energies [kWh] per hour.
+
+\begin{table}[H]
+\centering\small
+\caption{Outputs of the DEM/OREES study.}\label{tab:outputs}
+\begin{tabularx}{\textwidth}{@{}llL@{}}
+\toprule
+Output & Unit & Definition\\
+\midrule
+Total system cost & CHF/a & \(C(\mathbf{z}^*)\), without the CO\(_2\) term
+(Section~\ref{sec:function})\\
+CO\(_2\) emissions & kg/a & without the fuels of conventional vehicles\\
+Heat pump capacity & kW & thermal capacity, decentralised heat pumps\\
+District heating share & \% & annual district heat supplied relative to the
+annual heat demand\\
+District heating capacity & kW & thermal capacity of district heating\\
+Battery capacity & kWh & storage capacity\\
+Rooftop PV capacity & kWp & existing and new systems\\
+Import, cross-border & kWh/a & \(\sum_t P_t^{\mathrm{cb}}\)\\
+Import, national generation & kWh/a & \(\sum_t P_t^{\mathrm{nat}}\)\\
+PV export & kWh/a & rooftop PV electricity fed into the grid\\
+Unused national generation & kWh/a & allocated national generation that is not
+used by the municipality\\
+Winter import & kWh & \(\sum_{t\in W}P_t^{\mathrm{cb}}\) and
+\(\sum_{t\in W}(P_t^{\mathrm{cb}}+P_t^{\mathrm{nat}})\); \(W\): October to
+March\\
+Peak import & kW & \(\max_t P_t^{\mathrm{cb}}\) and
+\(\max_t(P_t^{\mathrm{cb}}+P_t^{\mathrm{nat}})\)\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Winter and peak import are evaluated both for cross-border import alone and for the
+total import including national generation. The former describes the dependence on
+foreign electricity, the latter the load on the grid connection. Winter is the
+winter half-year of the hydrological year, taken from the simulated calendar year.
+
+\section{Interaction with other model components}
+
+\begin{itemize}
+\item \textbf{Cost accounting.} The total cost is taken from the cost calculation
+of the model, which is compared with the objective value of the optimiser in every
+run. Both must use identical parameters. This applies in particular to the interest
+rate, which affects the annuities of all technologies.
+\item \textbf{National generation.} National generation is used before cross-border
+import. This priority is independent of the tariffs, so that the import tariff
+affects the total demand for grid electricity rather than the order of the sources.
+\item \textbf{Feed-in tariffs.} The factor scales the feed-in tariff in every hour.
+The default tariff of all other exports and the CO\(_2\) credit of exported
+electricity remain unchanged.
+\item \textbf{CO\(_2\) intensity of import.} The hourly profile of the import is scaled. The
+CO\(_2\) credit for exported electricity is a separate input and does not change (it is
+zero in the DEM/OREES study).
+\item \textbf{District heating.} The tariff and the CO\(_2\) intensity apply to heat
+imported from an external network operator. Local district heating plants have their
+own costs and emissions, which these two parameters do not change.
+\item \textbf{Heat demand.} If the space heating demand is a parameter, the demand of
+buildings before and after renovation is scaled by the same factor. The demand for
+domestic hot water is unchanged.
+\end{itemize}
+
+\section{Assumptions, limitations and conditions of validity}\label{sec:limits}
+
+\begin{itemize}
+\item The indices depend on the selected ranges. A parameter with a wide range
+appears more influential than one with a narrow range. Rankings should therefore
+always be interpreted together with the ranges.
+\item All levels within a range are treated as equally probable, and the parameters
+as independent. Correlations, e.g.\ between gas and oil prices, are not
+represented unless the inputs are combined in one parameter. The results are not a
+probabilistic uncertainty analysis.
+\item The screening does not decompose the variance of the outputs. It does not
+replace a variance-based analysis (e.g.\ Sobol' indices), which would require a
+substantially larger number of runs.
+\item The optimisation is solved to a finite tolerance. With a relative optimality
+gap of \(10^{-4}\), differences of the objective value of this magnitude are not
+meaningful. Different capacities and flows can lead to nearly the same cost; small effects
+should therefore be interpreted with caution. In test runs in which the varied parameter had
+no influence, the annual split between national generation and cross-border import, which have
+the same price, still differed by up to 0.2\,\%, whereas their sum was unchanged.
+\item The elementary effects are extrapolated from the step size to the entire range. For
+bounded outputs, \(\mu^{*}\) can therefore exceed the possible change, e.g.\ more than
+100~percentage points for a share.
+\item Outputs that are linked by a balance have the same sensitivity. The used and the unused
+national generation add up to the allocated energy, so that their \(\mu^{*}\) are identical.
+\item Responses can be discontinuous, since technologies enter or leave the optimal
+solution at thresholds. The levels of the screening may not resolve such
+thresholds.
+\item Only the uncertainty of the selected parameters is considered. Weather year,
+demand profiles, technology options and the structure of the model remain fixed.
+\item A parameter that has no influence in one municipality can be relevant in
+another one. The results are not transferable without further runs.
+\end{itemize}
+
+\clearpage
+% =============================================================================
+\part{Code implementation}
+% =============================================================================
+
+\section{Overview}
+
+\begin{table}[H]
+\centering\small
+\caption{Files (relative to \protect\code{src/}).}
+\begin{tabularx}{\textwidth}{@{}lL@{}}
+\toprule
+File & Content\\
+\midrule
+\code{run_sensitivity.py} & command line: \code{morris}, \code{sweeps}, \code{analyse}\\
+\code{sensitivity_config_default.py} & commented template: heating technologies in 2050\\
+\code{sensitivity_config_OREES.py} & DEM/OREES study; DEM input from
+\code{study_config_OREES.py}\\
+\code{sensitivity/config.py} & settings with default values, checks (\code{Study},
+\code{load_study})\\
+\code{sensitivity/parameters.py} & \code{factor()}, \code{value()}; assignment of
+parameters to DEM inputs (\code{ParameterSet})\\
+\code{sensitivity/designs.py} & trajectories and sweeps (\code{morris_cases},
+\code{sweep_cases})\\
+\code{sensitivity/outputs.py} & catalogue of outputs and functions to define own outputs\\
+\code{sensitivity/runner.py} & parallel execution, memory limit, continuation
+(\code{run_study}, \code{Runner})\\
+\code{sensitivity/worker.py} & a single DEM run in its own process\\
+\code{sensitivity/analysis_morris.py} & indices and charts of the screening\\
+\code{sensitivity/analysis_sweeps.py} & curves, tornado and grid charts of the sweeps\\
+\code{sensitivity/analysis_common.py} & reading of the runs, chart style\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The code is generic. Everything specific to a study is contained in its config
+file. DEM is called through \code{district_energy_model.model.launch()} with a
+complete configuration dictionary; no DEM input file is changed.
+
+\section{Usage}
+
+\begin{lstlisting}
+cd src
+python run_sensitivity.py morris  --config sensitivity_config_OREES.py --dry-run
+python run_sensitivity.py morris  --config sensitivity_config_OREES.py
+python run_sensitivity.py sweeps  --config sensitivity_config_OREES.py
+python run_sensitivity.py analyse --config sensitivity_config_OREES.py
+\end{lstlisting}
+
+\code{--dry-run} lists parameters with the DEM inputs they change, outputs and all
+runs without writing files. \code{--jobs} and \code{--solver-threads} replace the
+number of parallel runs and threads of the config file. The exit code is 0 if all
+runs are completed, 1 if runs are missing or failed, and 130 after an interruption.
+The analysis can be made at any time with the runs completed so far.
+
+For an own study, copy \code{sensitivity_config_default.py}, change the settings and
+select another \code{STUDY_DIR}. The year of the generic example is selected with
+\code{YEAR} (\code{'current'}, 2030, 2035, 2040 or 2050), that of the OREES study with
+\code{YEAR} in \code{study_config_OREES.py}; its results are stored per year.
+
+\section{Settings}
+
+\begin{table}[H]
+\centering\small
+\caption{Settings of a config file (\protect\code{SETTINGS} in
+\protect\code{sensitivity/config.py}).}
+\begin{tabularx}{\textwidth}{@{}llL@{}}
+\toprule
+Setting & Default & Meaning\\
+\midrule
+\code{ROOT_DIR} & required & directory containing \code{data/} (relative to the config file)\\
+\code{STUDY_DIR} & required & results (relative to \code{ROOT_DIR})\\
+\code{MUNICIPALITIES} & required & \{name: BFS number\}; compared with the master data\\
+\code{PARAMETERS} & required & \{name: \code{factor(...)} or \code{value(...)}\}\\
+\code{OUTPUTS} & required & names of the catalogue or own outputs\\
+\code{CONFIG_DICT} & \{\} & DEM input deviating from \code{input_files/inputs.py}\\
+\code{CONFIG_FILES_DIR} & empty & folder with YAML files, applied before
+\code{CONFIG_DICT}\\
+\code{MASTER_DATA_SUFFIX} & empty & passed to \code{launch()}\\
+\code{HIST_DATA_YEAR} & 2016 & passed to \code{launch()}\\
+\code{CURRENT_YEAR} & 2026 & passed to \code{launch()}\\
+\code{MORRIS} & \{\} & \code{trajectories} 15, \code{levels} 4, \code{candidates} 100,
+\code{seed} 20260923\\
+\code{SWEEPS} & \{\} & \code{points} 7, \code{points_per_parameter} \{\}, \code{fine} [\,],
+\code{fine_points} 13, \code{conditional} [\,], \code{conditional_points} 7,
+\code{grids} [\,], \code{grid_points} 6\\
+\code{REFERENCE_VARIANTS} & \{\} & additional runs at the reference values with another DEM
+input\\
+\code{MAX_RUNS} & 1000 & upper limit per design (protection against input errors)\\
+\code{N_PARALLEL_RUNS} & 10 & number of parallel runs\\
+\code{THREADS_PER_RUN} & 8 & solver threads per run\\
+\code{RAM_LIMIT_PERCENT} & 85 & limit of the physical RAM used by the whole system\\
+\code{RUN_TIMEOUT_MIN} & 610 & time limit of a run\\
+\code{MAX_UNMET_DEMAND_KWH} & 0.1 & runs with more unmet demand per year are treated as
+failed\\
+\code{SAVE_DEM_OUTPUT} & False & also save the standard output files of DEM\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The configuration must be a single optimisation (\code{optimisation.enabled: True},
+\code{pareto_monetary_co2: False}). Plots are switched off. The number of threads is
+passed to the solver as \code{solver_option_Threads}.
+
+\section{Parameters}\label{sec:param-code}
+
+An input is addressed by its position in the DEM configuration, e.g.\
+\code{'bes.capex'}. The wildcard \code{*} stands for any characters within one level,
+\code{**} for any number of levels. Lists are changed element by element.
+
+\begin{lstlisting}
+'battery_capex': factor('bes.capex', low=0.5, high=1.5, label='Battery investment cost'),
+'interest_rate': value('**.interest_rate', low=0.01, high=0.05, label='Interest rate', unit='-'),
+'pv_feed_in_tariff': factor('grid_export.tech_tariffs.solar_pvrooftop*.tariff_factor', low=0.5, high=1.5),
+\end{lstlisting}
+
+\code{ParameterSet} assembles the complete configuration (\code{inputs.py}, YAML files,
+\code{CONFIG_DICT}), determines the inputs of every parameter and their base values, and
+returns the configuration for given parameter values. Two inputs cannot be changed in
+the configuration alone and have their own names:
+
+\begin{itemize}
+\item \code{IMPORT_CO2_INTENSITY}: with \code{co2_intensity_mode} \code{file}, the worker
+writes a scaled copy of the hourly file to the folder of the run; with \code{const},
+\code{constant_co2_intensity} is scaled.
+\item \code{SPACE_HEATING_DEMAND}: in the process of the run, the return value of
+\code{dem_helper.get_com_files()} is scaled (space heating demand before and after
+renovation, and its allocation to the heating systems). Files are not changed.
+\end{itemize}
+
+Optional inputs that are absent from the configuration are treated as if they were set to
+the value used by DEM: \code{tariff_factor} (1.0) of the entries in \code{tech_tariffs} and
+\code{cost_CHFpkWh} (\code{'grid_tariff'}) of the national generators. Generators with
+\code{'grid_tariff'} follow \code{grid_supply.tariff_factor} and are not scaled a second
+time; a cost entered as a number is scaled.
+
+The study stops with an error before the first run if an input does not exist, is not a
+number, or is changed by two parameters; if all technologies of a parameter are switched off;
+if a factor is applied to zero; or if the inputs of a \code{value()} differ and no reference is
+given. A reference value outside the range causes a note.
+
+\section{Outputs}
+
+\code{CATALOGUE} in \code{sensitivity/outputs.py} contains 19 outputs, including those in
+Table~\ref{tab:outputs}. The main sources are:
+
+\begin{table}[H]
+\centering\small
+\caption{Sources of the outputs (selection).}
+\begin{tabularx}{\textwidth}{@{}lL@{}}
+\toprule
+Output & Source in the DEM results\\
+\midrule
+\code{total_system_cost} & \code{total_cost()}: \code{monetary}, \code{total}\\
+\code{co2_excl_mobility} & annual result \code{v_co2_excl_mobility_fuels_yr}\\
+\code{hp_capacity}, \code{dh_capacity} & \code{capacities.csv}: \code{total_kW} of
+\code{heat_pump}, \code{district_heating}\\
+\code{battery_capacity} & \code{capacities.csv}: \code{storage_kWh} of \code{bes}\\
+\code{dh_share} & annual results \code{v_h_dh_yr} / \code{d_h_yr}\\
+\code{pv_rooftop_capacity} & capacity of all roof groups, converted from peak generation to
+kWp with the factors of the DEM cost calculation\\
+\code{import_cross_border} & hourly result \code{m_e_cbimport}\\
+\code{import_national} & hourly result \code{v_e_nat}\\
+\code{import_total} & \code{m_e} + \code{v_e_nat}\\
+\code{pv_export} & \code{f_e_solar_pvrooftop*} + \code{v_e_pvrooftop_exp}; requires a
+feed-in tariff for rooftop PV in \code{tech_tariffs}\\
+\code{national_unused} & hourly result \code{v_e_nat_curt}\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Winter comprises the months in \code{WINTER_MONTHS} (October to March). Own outputs are
+defined in the config file with \code{annual()}, \code{hourly_sum()}, \code{hourly_peak()} or
+\code{capacity()}. Since every run stores all hourly and annual results, outputs can be added
+after the runs; only the analysis has to be repeated.
+
+\section{Execution of the runs}
+
+\subsection{Data flow}
+
+\begin{enumerate}
+\item \code{load_study()} reads and checks the config file; \code{plan_runs()} creates the
+list of all runs, starting with the reference runs of all municipalities.
+\item \code{Runner} starts up to \code{N_PARALLEL_RUNS} processes. The complete input of a run
+is stored in \code{run_spec.json}.
+\item \code{worker.py} applies the special inputs, calls \code{launch()}, saves the results and
+checks them: number of hours, solver status \code{optimal} and unmet demand. The checks of DEM
+(energy balances, agreement of optimiser and cost calculation) are also active.
+\item The runner records the status and updates \code{study_results.csv} after every run.
+\end{enumerate}
+
+\begin{lstlisting}
+<STUDY_DIR>/<morris|sweeps>/
+    study_manifest.json   all runs, parameters and hashes of code and input
+    study_results.csv     parameters, status and outputs of all runs
+    study_events.jsonl    start and end of all runs
+    runs/<municipality>__<case>/
+        status.json       status of the last attempt
+        attempt_001/      run_spec.json, run.log, hourly_results.feather,
+                          annual_results.json, costs.json, capacities.csv,
+                          model_info.json, status.json
+    analysis/             tables and charts
+\end{lstlisting}
+
+A run has one of the states \code{succeeded}, \code{failed}, \code{aborted} (memory limit),
+\code{interrupted} (stopped by the user) or \code{running}.
+
+\subsection{Continuation and extension}
+
+If the same command is started again, completed runs are kept and all others are run in a new
+attempt. The design can be extended by municipalities, trajectories (up to the number of
+candidates) or sweep blocks. Combinations already available from earlier sweeps are not
+repeated. If the DEM code, the DEM input, the definition or the reference values of the
+parameters have changed since the start of the study, an error is raised, because the runs
+would no longer be comparable. If the DEM code changes while the study is running, no further
+runs are started. The input data files in \code{data/} are \emph{not} part of this check.
+
+\subsection{Memory, failures and interruption}
+
+\begin{itemize}
+\item No run is started while the used physical RAM of the system is at or above
+\code{RAM_LIMIT_PERCENT} (swap is not counted). If the limit is reached during execution, no
+further runs are started, and the most recently started runs of the study are stopped one after
+the other until the usage is below the limit. They are not restarted automatically. Other
+processes are never stopped.
+\item After five failed runs in a row, no further runs are started.
+\item Ctrl+C or termination of the runner stops all of its runs including the solver. If the
+runner is killed, the runs detect this and stop themselves.
+\item A study cannot be started twice at the same time (not checked on Windows).
+\end{itemize}
+
+\section{Analysis}
+
+\begin{table}[H]
+\centering\small
+\caption{Files of the analysis.}
+\begin{tabularx}{\textwidth}{@{}lL@{}}
+\toprule
+File & Content\\
+\midrule
+\code{key_outputs.csv} & parameters and outputs of every run (both designs)\\
+\code{morris_indices.csv} & \code{n_effects}, \code{mu}, \code{mu_star}, \code{sigma},
+\code{mu_star_ci_low}, \code{mu_star_ci_high}, \code{mu_star_relative}, \code{rank}\\
+\code{morris_<municipality>.html} & \(\mu^*\)--\(\sigma\) chart per output\\
+\code{morris_overview.html} & \(\mu^*\) relative to the largest \(\mu^*\) of each output\\
+\code{sweep_curves.csv} & output against parameter for all sweeps\\
+\code{tornado.csv} & range of each output over each parameter\\
+\code{sweeps_<municipality>.html} & tornado chart, curves and 2D grids per output\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+An elementary effect is used if both of its runs are completed; \code{n_effects} shows the
+number of effects available. A curve consists of all runs in which only the swept parameter
+differs from the reference, so that points of different blocks are combined.
+
+\section{Tests}\label{sec:tests}
+
+The following tests were carried out on 31 December 2026. The full-year runs cover
+8760~hours.
+
+\begin{table}[H]
+\centering\small
+\caption{Tests.}\label{tab:tests}
+\begin{tabularx}{\textwidth}{@{}LL@{}}
+\toprule
+Test & Result\\
+\midrule
+Comparison with the previous sensitivity study (heating technologies 2050, three municipalities;
+existing results evaluated with the new code) & trajectories and sweep combinations identical;
+\(\mu\), \(\mu^{*}\), \(\sigma\) and confidence intervals equal (relative deviation below
+\(10^{-10}\)); curves (3384 points) and tornado table equal\\\addlinespace
+Assignment of the parameters (41 checks) & every parameter changes exactly the intended inputs;
+the reference configuration equals the DEM input; incorrect settings are detected\\\addlinespace
+Runner with a substitute for DEM (28 checks) & failures, crash, time limit, memory limit,
+interruption, continuation, extension, changes of code or input\\\addlinespace
+Full year: reference runs of Suchy and Breitenbach, OREES 2035 & identical to runs made before this
+feature (239 hourly results, capacities, total cost)\\\addlinespace
+Full year: OREES 2035, Morris screening with one trajectory, Luzern and Breitenbach (28 runs)
+& all runs optimal, no unmet demand\\\addlinespace
+Full year: OREES 2035, every parameter at its lowest and highest value, Suchy (25 runs) & all runs
+optimal, no unmet demand; objective value monotone and concave as expected
+(Section~\ref{sec:theory}) for all parameters\\\addlinespace
+Full year: generic example 2050, every parameter at its lowest and highest value, Suchy (23 runs)
+& all runs optimal, no unmet demand; objective value monotone, and concave where expected; space
+heating demand scaled exactly, domestic hot water unchanged; the variant without thermal storage is
+more expensive; study interrupted and continued during the test\\\addlinespace
+Short runs (5 days) for other years: OREES for the current year and 2050, generic example for the
+current year (42 runs) & all runs completed (test of the function only)\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+In all full-year runs, the total cost of the optimiser and of the cost calculation agree with a
+relative deviation below \(10^{-13}\). Table~\ref{tab:validation} shows the objective values of the
+sweeps. The CO\(_2\) emissions of the import agree with the scaled hourly CO\(_2\) intensity. With an
+increasing CO\(_2\) price, the emissions decrease from 823 to 415 and 408~t/a, and the reported total
+cost increases from 842\,317 to 870\,735 and 873\,277~CHF/a.
+
+\begin{table}[H]
+\centering\small
+\caption{Objective value \(V\) [CHF/a] in Eq.~\eqref{eq:opt} for Suchy, OREES 2035, full year. All
+other parameters at their reference values (\(V^{\mathrm{ref}}=886\,631\)).}\label{tab:validation}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Parameter & \(V\) at lowest value & \(V\) at highest value\\
+\midrule
+Import tariff & 759\,293 & 1\,056\,206\\
+PV feed-in tariff & 941\,828 & 779\,405\\
+Natural gas price & 878\,163 & 886\,631\\
+Heating oil price & 871\,701 & 886\,633\\
+CO\(_2\) intensity of import & 881\,080 & 892\,897\\
+CO\(_2\) intensity of district heating & 886\,631 & 886\,631\\
+CO\(_2\) price & 842\,317 & 909\,570\\
+Heat pump investment cost & 755\,805 & 1\,011\,718\\
+Battery investment cost & 843\,640 & 914\,419\\
+PV investment cost & 791\,441 & 919\,315\\
+District heating tariff & 785\,226 & 886\,631\\
+Interest rate & 815\,569 & 997\,658\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+During the tests, an error in the cost calculation of DEM was corrected: the investment costs of
+the biomass technologies were always annualised with 2.5\,\%, so that optimisations with another
+interest rate stopped at the cost consistency test (see
+\code{doc/bug_fixing/2026-12-31_biomass_interest_rate_cost_module.md}).
+
+A full-year run of the OREES study with 8~solver threads took 15 to 21~min (single runs up to
+29~min) with 7 to 12 runs in parallel, and a run of the generic example 13 to 17~min. Twelve parallel runs had reached 76\,\% of 251~GB of RAM when their number was
+reduced as a precaution; with nine runs, the usage of the system remained below 80\,\%. The complete studies in
+\code{sensitivity_config_OREES.py} (588 screening runs) and
+\code{sensitivity_config_default.py} have not been run. Short runs are not a validation of the
+full-year behaviour; full-year results are available for the years 2035 (OREES) and 2050 (generic
+example) only.
+
+\section{Limitations of the implementation}
+
+\begin{itemize}
+\item Changes of the input data files are not detected (see above). After such a change, a new
+\code{STUDY_DIR} must be selected.
+\item \code{**.interest_rate} sets the same interest rate for all technologies. For different
+rates, separate parameters or \code{factor()} are required.
+\item \code{pv_export} is available only if rooftop PV has its own feed-in tariff; otherwise,
+\code{electricity_export} can be used.
+\item If DEM changes the names of results or of the columns scaled for
+\code{SPACE_HEATING_DEMAND}, \code{outputs.py} and \code{worker.py} have to be adapted.
+\item The memory limit is checked every 2~s. A faster increase in memory use is not
+prevented.
+\item Runs were tested on Linux only.
+\end{itemize}
+
+\begin{thebibliography}{9}
+\bibitem{morris1991} M. D. Morris. Factorial sampling plans for preliminary
+computational experiments. \emph{Technometrics}, 33(2):161--174, 1991.
+\bibitem{campolongo2007} F. Campolongo, J. Cariboni, A. Saltelli. An effective
+screening design for sensitivity analysis of large models. \emph{Environmental
+Modelling \& Software}, 22(10):1509--1518, 2007.
+\bibitem{milgrom2002} P. Milgrom, I. Segal. Envelope theorems for arbitrary choice
+sets. \emph{Econometrica}, 70(2):583--601, 2002.
+\end{thebibliography}
+
+\end{document}

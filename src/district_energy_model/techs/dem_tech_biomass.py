@@ -291,6 +291,7 @@ class HydrothermalGasification(TechCore): # hg
         self._maintenance_cost = tech_dict['maintenance_cost']
         self._capex = tech_dict['capital_cost']
         self._lifetime = tech_dict['lifetime']
+        self._interest_rate = tech_dict['interest_rate']
 
         # Update input dict:
         self.__tech_dict = tech_dict 
@@ -463,6 +464,7 @@ class AnaerobicDigestionUpgrade(TechCore): # agu
         self._maintenance_cost = tech_dict['maintenance_cost']
         self._capex = tech_dict['capital_cost']
         self._lifetime = tech_dict['lifetime']
+        self._interest_rate = tech_dict['interest_rate']
 
 
         # Update input dict:
@@ -682,6 +684,7 @@ class AnaerobicDigestionUpgradeHydrogen(TechCore): # aguh
         self._capex = tech_dict['capital_cost']
         self._maintenance_cost = tech_dict['maintenance_cost']
         self._lifetime = tech_dict['lifetime']
+        self._interest_rate = tech_dict['interest_rate']
 
         
         # Update input dict:
@@ -901,6 +904,7 @@ class AnaerobicDigestionCHP(TechCore): # aguc
         self._maintenance_cost = tech_dict['maintenance_cost']
         self._capex = tech_dict['capital_cost']
         self._lifetime = tech_dict['lifetime']
+        self._interest_rate = tech_dict['interest_rate']
 
         # Update input dict:
         self.__tech_dict = tech_dict
@@ -1129,6 +1133,7 @@ class WoodGasificationUpgrade(TechCore): # wgu
         self._maintenance_cost = tech_dict['maintenance_cost']
         self._capex = tech_dict['capital_cost']
         self._lifetime = tech_dict['lifetime']
+        self._interest_rate = tech_dict['interest_rate']
 
         # Update input dict:
         self.__tech_dict = tech_dict
@@ -1363,6 +1368,7 @@ class WoodGasificationUpgradeHydrogen(TechCore): # wguh
         self._maintenance_cost = tech_dict['maintenance_cost']
         self._capex = tech_dict['capital_cost']
         self._lifetime = tech_dict['lifetime']
+        self._interest_rate = tech_dict['interest_rate']
 
         self._methane_percentage = tech_dict['methane_percentage']
         self._ratios = hydrogen_upgrading_ratios(
@@ -1606,6 +1612,7 @@ class WoodGasificationCHP(TechCore): # wguc
         self._maintenance_cost = tech_dict['maintenance_cost']
         self._capex = tech_dict['capital_cost']
         self._lifetime = tech_dict['lifetime']  
+        self._interest_rate = tech_dict['interest_rate']
 
         # Update input dict:
         self.__tech_dict = tech_dict
