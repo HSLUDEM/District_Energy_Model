@@ -42,6 +42,7 @@ TECH_TARIFF_ENTRY_KEYS = (
     'tariff_mode', # 'const' (default) or 'file'
     'constant_tariff_CHFpkWh', # [CHF/kWh] used with 'const'
     'tariff_timeseries_filepath', # .feather or .npy, used with 'file'
+    'tariff_factor', # [-] factor applied to the tariff in all modes (default 1.0)
     )
 
 # Keys of tech_tariffs that stand for a part of a DEM technology: the DEM
@@ -104,7 +105,7 @@ def check_tech_tariffs(tech_tariffs):
 
     Each key is a technology of TECH_TARIFF_TECHS; each value a dict with
     the keys of TECH_TARIFF_ENTRY_KEYS ('tariff_mode' is optional, default
-    'const').
+    'const'; 'tariff_factor' is optional, default 1.0).
 
     Raises
     ------
@@ -153,6 +154,16 @@ def check_tech_tariffs(tech_tariffs):
         else:
             raise ValueError(
                 f"{name}: unknown tariff_mode '{mode}'. Use 'const' or 'file'."
+                )
+        factor = entry.get('tariff_factor', 1.0)
+        if (
+                isinstance(factor, bool)
+                or not isinstance(factor, (int, float))
+                or not 0 <= factor < float('inf') # also excludes nan
+                ):
+            raise ValueError(
+                f"{name}: tariff_factor must be a number >= 0. "
+                f"Selected value: {factor!r}."
                 )
 
     # A DEM technology and its parts cannot both have an own tariff (the
@@ -293,7 +304,8 @@ class GridExport(TechCore):
     def _load_tech_tariff(self, tech, entry):
         """
         Return the hourly feed-in tariff [CHF/kWh] of a technology with own
-        tariff (grid_export -> tech_tariffs -> tech). A relative
+        tariff (grid_export -> tech_tariffs -> tech), multiplied by its
+        tariff_factor (default 1.0; all modes). A relative
         tariff_timeseries_filepath is relative to root_dir; the file must
         contain at least 8760 values.
         """
@@ -320,7 +332,8 @@ class GridExport(TechCore):
                 f"{name}: the tariff file {filepath} has {len(timeseries)} "
                 f"values; {N_HOURS_YEAR} (one year, hourly) are required."
                 )
-        return np.asarray(timeseries, dtype=float)[:N_HOURS_YEAR]
+        tariff = np.asarray(timeseries, dtype=float)[:N_HOURS_YEAR]
+        return tariff*entry.get('tariff_factor', 1.0)
 
     def initialise_zero(self, n_days):
         n_hours = n_days*24

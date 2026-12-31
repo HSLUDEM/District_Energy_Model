@@ -61,7 +61,7 @@
 
 \title{Feed-in tariffs of rooftop PV by plant size}
 \author{DEM and DEM pre-processing}
-\date{24 December 2026}
+\date{31 December 2026}
 
 \begin{document}
 \maketitle
@@ -567,7 +567,7 @@ the file names contain the year.
 Three new keys in \code{grid_export} \(\rightarrow\) \code{tech_tariffs}
 (optimisation only), with the same entries as the other technologies
 (\code{tariff_mode}, \code{constant_tariff_CHFpkWh},
-\code{tariff_timeseries_filepath}):
+\code{tariff_timeseries_filepath} and, optionally, \code{tariff_factor}):
 
 \begin{lstlisting}[language=Python]
 'grid_export':{
@@ -599,6 +599,12 @@ Three new keys in \code{grid_export} \(\rightarrow\) \code{tech_tariffs}
     is relative to \code{root_dir} (new; before: the working directory). The
     file must contain at least 8760 values, otherwise the run stops with an
     error. The default tariff of \code{grid_export} is unchanged.
+  \item The optional \code{tariff_factor} \(a_c \geq 0\) (default 1.0) scales
+    the tariff of class \(c\) in every hour,
+    \(\tau_c(h) = a_c\,\tau_{\mathrm{in},c}(h)\), e.g.\ for a sensitivity
+    study. It also scales the minimum remuneration contained in the files:
+    with \(a_c < 1\), the tariff can be below the minimum of
+    Table~\ref{tab:minimum}.
   \item Set the default tariff of \code{grid_export}
     (\code{constant_tariff_CHFpkWh}) to at most the lowest class tariff,
     e.g.\ to 0. The DEM default of 0.06~CHF/kWh is above some class tariffs
@@ -629,7 +635,8 @@ well:
     one of its parts are both set.
   \item \code{GridExport._load_tech_tariff()} loads the tariff of a key:
     relative paths are joined with \code{paths.root_dir}; missing files and
-    files with fewer than 8760 values raise an error.
+    files with fewer than 8760 values raise an error. The tariff is multiplied
+    by the \code{tariff_factor} of the key.
 \end{itemize}
 
 \paragraph{\codeh{dem_calliope.py}.}

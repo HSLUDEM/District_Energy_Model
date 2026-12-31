@@ -378,6 +378,7 @@ scen_techs = {
             #     'tariff_mode':'const', # 'const' (default) or 'file'
             #     'constant_tariff_CHFpkWh':0.08, # [CHF/kWh]
             #     'tariff_timeseries_filepath':'', # .feather or .npy with 8760 values (tariff_mode 'file'); a relative path is relative to root_dir
+            #     'tariff_factor':1.0, # [-] factor applied to the tariff in all modes (default 1.0; e.g. for future scenarios or sensitivity studies)
             #     },
             # Rooftop PV by plant size class instead of one tariff for all
             # (roof groups with small / medium / large roof faces; existing
