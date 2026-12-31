@@ -1,6 +1,6 @@
 # Feed-in tariffs per technology (grid_export → tech_tariffs)
 
-*District Energy Model (DEM), 2 December 2026. Branch `feature/tech-feed-in-tariffs`. The feature applies to optimisations only. The PDF is generated from the Markdown file with `md_to_pdf.py` (DEM pre-processing, `doc/`).*
+*District Energy Model (DEM), 2 December 2026. Branch `feature/tech-feed-in-tariffs`; tariff factor added on 31 December 2026 (branch `feature/tech-tariff-factor`). The feature applies to optimisations only. The PDF is generated from the Markdown file with `md_to_pdf.py` (DEM pre-processing, `doc/`).*
 
 <!-- FOOTER: DEM – Feed-in tariffs per technology (grid_export → tech_tariffs) -->
 <!-- PDF_TITLE: DEM: Feed-in tariffs per technology -->
@@ -57,7 +57,15 @@ monetary:  - tau_0(t) * F_0(t) - sum_k tau_k(t) * F_k(t)
 CO2:       - c(t) * (F_0(t) + sum_k F_k(t))
 ```
 
-`F_0` is the general exit, `tau_0` the default tariff, `tau_k` the tariff of technology *k*, and `c` the CO2 intensity of `grid_export`. All exits get the same CO2 credit, because the credit depends on the grid electricity that is replaced, not on the producer.
+`F_0` is the general exit, `tau_0` the default tariff, `tau_k` the tariff of technology *k*, and `c` the CO2 intensity of `grid_export`. The tariff of technology *k* is its input tariff `tau_in,k` (constant or hourly) multiplied by a dimensionless **tariff factor** `a_k >= 0`:
+
+```
+tau_k(t) = a_k * tau_in,k(t)          (a_k = 1 by default)
+```
+
+The factor scales the level of the tariff in every hour and keeps the shape of its profile. Each technology has its own factor; the default tariff `tau_0`, the CO2 credit and the hourly limit of the exit do not depend on it. It is meant for scenarios and sensitivity studies in which the remuneration is varied without changing the tariff data.
+
+All exits get the same CO2 credit, because the credit depends on the grid electricity that is replaced, not on the producer.
 
 Calliope techs of each technology (`GRID_EXPORT_TECH_MATCH` in `dem_calliope.py`):
 
@@ -85,6 +93,7 @@ New key `tech_tariffs` in `grid_export`, empty by default. One entry per technol
 | `tariff_mode` | `'const'` or `'file'` | `'const'` |
 | `constant_tariff_CHFpkWh` | Tariff [CHF/kWh] (`'const'`) | required for `'const'` |
 | `tariff_timeseries_filepath` | `.feather` (first column) or `.npy` file with hourly values [CHF/kWh] (`'file'`) | required for `'file'` |
+| `tariff_factor` | Factor applied to the tariff [-], number >= 0 (both modes) | `1.0` |
 
 Example (YAML configuration):
 
@@ -97,14 +106,16 @@ grid_export:
     wind_power:
       tariff_mode: file
       tariff_timeseries_filepath: /path/to/wind_feed_in.feather   # 8760 values
+      tariff_factor: 1.2            # optional: tariff of the file + 20 %
 ```
 
 - A relative `tariff_timeseries_filepath` of `tech_tariffs` is relative to `root_dir` (the default tariff of `grid_export` keeps the working directory). The file must contain 8760 values.
+- `tariff_factor` works like `tariff_factor` of `grid_supply`, but per technology. It is not applied to the default tariff of `grid_export`. All checks in Section 7 and the revenue in the results use the tariff after the factor.
 - Rooftop PV can also be split by plant size class: the keys `solar_pvrooftop_small`, `solar_pvrooftop_medium` and `solar_pvrooftop_large` stand for the rooftop PV of the roof groups with small, medium and large roof faces (existing PV: small). Each gets its own exit; they cannot be combined with `solar_pvrooftop`. See doc/pv_rooftop_feed_in_tariffs.pdf.
 - The other `grid_export` settings keep their meaning: `tariff_mode`, `constant_tariff_CHFpkWh` and `tariff_timeseries_filepath` set the default tariff; `co2_intensity_mode` and the related keys set the CO2 credit of all exits.
 - With an empty `tech_tariffs`, the model is the same as before; results are identical (Section 8).
 - If a listed technology is not deployed, a warning is printed and its tariff is not used.
-- An unknown technology, an unknown key or a missing tariff stops the run with an error.
+- An unknown technology, an unknown key, a missing tariff or an invalid `tariff_factor` stops the run with an error.
 
 ## 5. Results
 
@@ -163,7 +174,7 @@ The rule only caps a technology exit. If the tariff of a technology is below the
 | (3) | After each optimisation | A technology exports through its own exit while electricity is imported from the grid in the same timestep (above 0.1 kWh) | Warning with the number of timesteps and the energy (the smaller of export and import, summed) |
 | – | Start of the run | `tech_tariffs` is set in a simulation | Warning: only used in optimisations |
 | – | Before each optimisation | A listed technology is not deployed | Warning: its tariff is not used |
-| – | Start of the run | Unknown technology or key, missing tariff, unknown `tariff_mode` | Error |
+| – | Start of the run | Unknown technology or key, missing tariff, unknown `tariff_mode`, `tariff_factor` that is not a finite number >= 0 | Error |
 
 Warnings (1), (1b), (2) and (3) do not stop the run. Storages and flexible demands for (1b) are those that can shift electricity use in time, directly or through heat pumps, power to gas or hydrogen: `bes`, `tes`, `tes_decentralised`, `tes_sites`, `gtes`, `hes`, building inertia flexibility and EV flexibility. (1b) ignores storage losses, so it can also report hours in which a swap does not pay off after the losses.
 
@@ -190,10 +201,40 @@ Allschwil (2762), Gurobi 12.0.3, Calliope 0.6.10. Optimisations over 7 days (Jan
 
 In all optimisations, the exits add up exactly to `f_e`, no exit exceeds its technology's delivered generation in any hour (largest excess ≤ 0 kWh), and the optimiser's monetary and CO2 totals equal the cost module.
 
+### Tariff factor
+
+Full-year optimisations (8,760 h), 31 December 2026, Gurobi with 8 threads. The code before the change (`main`) is compared with the code after it. For the comparison with factors, the old code gets the tariffs already multiplied by the factors (scaled tariff files or constants), so both must give the same result. DEM/OREES configuration: PV factors 0.8 (small), 1.2 (medium) and 1.5 (large) on the 2025 tariff files, default tariff 0.
+
+| Comparison | Configuration | Municipality | Result |
+|---|---|---|---|
+| No `tariff_factor`, old and new code | DEM/OREES 2035 | Suchy (5929), Breitenbach (2613) | Identical |
+| `tariff_factor` 1.0 and old code without factor | DEM/OREES 2035 | Suchy | Identical |
+| Factors 0.8 / 1.2 / 1.5 and old code with scaled files | DEM/OREES 2035 | Suchy, Breitenbach | Identical |
+| Factors 0.8 / 1.2 / 1.5 and old code with scaled files | DEM/OREES 2050 | Suchy | Identical |
+| Constant tariffs with factors (PV 0.08 × 1.25, wind 0.10 × 0.8, default 0.03) and old code with 0.10 and 0.08 | DEM default inputs | Allschwil (2762) | Identical |
+
+"Identical" means: no difference in any hourly result column and in any optimised capacity, and the same objective; the reported costs agree within 1e-15 (relative, rounding). All runs ended with the solver status `optimal`, and the exits add up to `f_e` within 1e-11 kWh in every hour.
+
+Effect of the factors (DEM/OREES 2035, annual values):
+
+| | Suchy, no factor | Suchy, factors | Breitenbach, no factor | Breitenbach, factors |
+|---|---|---|---|---|
+| Export, small [MWh] | 1,442.7 | 884.1 | 4,276.7 | 2,071.3 |
+| Export, medium [MWh] | 487.9 | 985.3 | 3,508.3 | 3,663.9 |
+| Export, large [MWh] | 676.1 | 1,584.7 | 756.8 | 3,796.2 |
+| Export, total [MWh] | 2,606.6 | 3,454.0 | 8,541.8 | 9,531.4 |
+| Export revenue [CHF] | 157,457 | 249,468 | 492,874 | 665,082 |
+| Monetary total [CHF] | 870,735 | 831,807 | 9,399,402 | 9,296,381 |
+
+The export moves from the class with the lower factor to the classes with the higher factors, as expected.
+
+Checks without optimisation: tariff with and without factor in both modes, other entries, default tariff and CO2 intensity unchanged, factor applied only once when a scenario updates the technology, revenue in the cost module, warnings (1) and (2) based on the scaled tariff, configuration by Python dictionary and YAML, and errors for invalid factors (negative, text, boolean, empty, not a number, infinite). Not tested with a factor: Pareto fronts and technologies other than rooftop PV and wind power; they use the same tariff time series.
+
 ## 9. Limits
 
 - **Hourly bound, not tracing.** The rule compares amounts per hour. In an hour with PV generation, the optimiser may book PV as exported and cover local demand from the battery. A meter at the grid connection could not tell the difference either.
 - **Swaps through storage.** If import is cheaper than a technology tariff in some hours, the optimiser can store cheap import and book the technology's generation of other hours as exported (tests "Cheap night import and battery"). The result check (3) only sees import and export in the same hour and does not detect this. The check before the optimisation (1b) warns about it; it is conservative (storage losses are ignored).
+- **Tariff factor.** The factor scales the whole tariff, including any minimum remuneration contained in it. With a factor below 1, the tariff can fall below such a minimum (e.g. 6.00 Rp./kWh for PV below 30 kW in the 2025 files). A factor also shifts the tariff relative to the default tariff and the import tariff, so that Sections 6.2 and 6.5 can apply although they do not at a factor of 1.
 - **Simulations.** Simulations do not pay for exports at all, before and after this feature: `grid_export` `f_e` is only set from optimisation results. Confirmed in a 365-day simulation of Allschwil with PV integration: rooftop PV exports 30.5 GWh, `f_e` is 0 and the revenue is 0 CHF (about 1.83 MCHF at 0.06 CHF/kWh). This is a separate fix.
 - **Direct export route.** The direct route (`export_carrier`, `export_subsidy`) is unchanged. It bypasses the grid connection limit (`grid_supply` `kW_max`), as before.
 - **Reporting.** After an optimisation, `v_e_<tech>_cons` still contains the technology's electricity exported through the grid (Section 5).
@@ -202,7 +243,7 @@ In all optimisations, the exits add up exactly to `f_e`, no exit exceeds its tec
 
 | File | Change |
 |---|---|
-| `techs/dem_tech_grid_export.py` | `TECH_TARIFF_TECHS`, input check `check_tech_tariffs`, tariff time series per technology, export per exit (`update_f_e_exits`, `get_f_e_default`, `get_f_e_tech`), revenue over all exits (`get_energy_costs`), result columns, warnings (1), (1b) and (2) (`get_tariff_warnings`) |
+| `techs/dem_tech_grid_export.py` | `TECH_TARIFF_TECHS`, input check `check_tech_tariffs` (incl. `tariff_factor`), tariff time series per technology (`_load_tech_tariff`: constant or file, multiplied by `tariff_factor`; the only place where the factor is applied, so that the optimiser, the cost module and the warnings use the same tariff), export per exit (`update_f_e_exits`, `get_f_e_default`, `get_f_e_tech`), revenue over all exits (`get_energy_costs`), result columns, warnings (1), (1b) and (2) (`get_tariff_warnings`) |
 | `dem_calliope.py` | `GRID_EXPORT_TECH_MATCH`; one exit per technology (`grid_export_<tech>`, tariff column `tariff_timeseries_<tech>` in the time series `grid_export`); flows of the limit (`__get_grid_export_tech_flows`); storages and flexible demands for warning (1b) (`__get_storages_and_flexibilities`); results per exit; warning (3) (`__check_grid_export_tech_results`); export of all exits in the national generation check |
 | `dem_calliope_cc.py` | Constraint `grid_export_tech_constraints`; `get_electricity_export_flows` returns all exits (used by the national no-export constraint) |
 | `dem_helper.py` | `check_grid_inputs`: warning if `tech_tariffs` is set in a simulation |
