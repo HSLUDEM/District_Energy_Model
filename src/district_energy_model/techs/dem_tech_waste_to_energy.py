@@ -41,6 +41,7 @@ class WasteToEnergy(TechCore):
         self._u_msw = [] # [kWh] input - municipal solid waste (msw)
         self._u_msw_kg = [] # [kg] input - municipal solid waste (msw)
         self._v_e = [] # [kWh_el] output - electricity
+        self._v_e_cons = [] # [kWh_el] part of v_e used locally; the rest is in f_e_other
         self._v_h = [] # [kWh_th] output - heat
         self._v_h_con = [] # [kWh_th] consumed heat
         self._v_h_waste = [] # [kWh_th] waste heat
@@ -88,6 +89,7 @@ class WasteToEnergy(TechCore):
         df['u_msw_wte'] = self.get_u_msw()
         df['u_msw_wte_kg'] = self.get_u_msw_kg()
         df['v_e_wte'] = self.get_v_e()
+        df['v_e_wte_cons'] = self.get_v_e_cons()
         df['v_h_wte'] = self.get_v_h()
         df['v_h_wte_con'] = self.get_v_h_con()
         df['v_h_wte_waste'] = self.get_v_h_waste()
@@ -114,6 +116,7 @@ class WasteToEnergy(TechCore):
         self._u_msw = self._u_msw[:n_hours]
         self._u_msw_kg = self._u_msw_kg[:n_hours]
         self._v_e = self._v_e[:n_hours]
+        self._v_e_cons = self._v_e_cons[:n_hours]
         self._v_h = self._v_h[:n_hours]
         self._v_h_con = self._v_h_con[:n_hours]
         self._v_h_waste = self._v_h_waste[:n_hours]
@@ -126,6 +129,7 @@ class WasteToEnergy(TechCore):
         self._u_msw = init_vals.copy() # [kWh] input - municipal solid waste (msw)
         self._u_msw_kg = init_vals.copy() # [kg] input - municipal solid waste (msw)
         self._v_e = init_vals.copy() # [kWh_el] output - electricity
+        self._v_e_cons = init_vals.copy() # [kWh_el] part of v_e used locally
         self._v_h = init_vals.copy() # [kWh_h] output - heat
         self._v_h_con = init_vals.copy()
         self._v_h_waste = init_vals.copy()
@@ -136,9 +140,15 @@ class WasteToEnergy(TechCore):
         if len(v_e_updated) != len(self._v_e):
             raise ValueError("v_e_updated must have the same length as v_e!")            
         self._v_e = np.array(v_e_updated)
+        self._v_e_cons = self._v_e.copy() # until the export is assigned
         self.__compute_u_msw()
         # self.__compute_v_h()
         
+    def update_v_e_cons(self, v_e_cons_updated):
+        if len(v_e_cons_updated) != len(self._v_e):
+            raise ValueError("v_e_cons_updated must have the same length as v_e!")
+        self._v_e_cons = np.array(v_e_cons_updated)
+
     def update_v_h(self, v_h_updated):
         if len(v_h_updated) != len(self._v_h):
             raise ValueError("v_h_updated must have the same length as v_h!")            
@@ -282,6 +292,10 @@ class WasteToEnergy(TechCore):
     def get_v_e(self):
         self.len_test(self._v_e)
         return self._v_e
+    
+    def get_v_e_cons(self):
+        self.len_test(self._v_e_cons)
+        return self._v_e_cons
     
     def get_v_h(self):
         self.len_test(self._v_h)

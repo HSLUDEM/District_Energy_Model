@@ -43,6 +43,7 @@ class SteamTurbine(TechCore):
         # Accounting:
         self._u_steam = [] # [kWh] input - steam
         self._v_e = [] # [kWh_el] output - electricity (total)
+        self._v_e_cons = [] # [kWh_el] part of v_e used locally; the rest is in f_e_other
         self._v_e_gtcp = [] # [kWh_el] output - electricity stemming from centralised gas turbine (subset of v_e)
         self._v_e_wbsg = [] # [kWh_el] output - electricity stemming from centralised wood boiler (subset of v_e)
         self._v_h = [] # [kWh_th] output - heat (total)
@@ -89,8 +90,11 @@ class SteamTurbine(TechCore):
         
         df['u_steam_st'] = self.get_u_steam()
         df['v_e_st'] = self.get_v_e()
+        df['v_e_st_cons'] = self.get_v_e_cons()
         df['v_e_st_gtcp'] = self.get_v_e_gtcp()
+        df['v_e_st_gtcp_cons'] = self.get_v_e_gtcp_cons()
         df['v_e_st_wbsg'] = self.get_v_e_wbsg()
+        df['v_e_st_wbsg_cons'] = self.get_v_e_wbsg_cons()
         df['v_h_st'] = self.get_v_h()
         df['v_h_st_con'] = self.get_v_h_con()
         df['v_h_st_waste'] = self.get_v_h_waste()
@@ -124,6 +128,7 @@ class SteamTurbine(TechCore):
         
         self._u_steam = self._u_steam[:n_hours]
         self._v_e = self._v_e[:n_hours]
+        self._v_e_cons = self._v_e_cons[:n_hours]
         self._v_e_gtcp = self._v_e_gtcp[:n_hours]
         self._v_e_wbsg = self._v_e_wbsg[:n_hours]
         self._v_h = self._v_h[:n_hours]
@@ -145,6 +150,7 @@ class SteamTurbine(TechCore):
         
         self._u_steam = init_vals.copy() # [kWh] input - steam
         self._v_e = init_vals.copy() # [kWh_el] output - electricity
+        self._v_e_cons = init_vals.copy() # [kWh_el] part of v_e used locally
         self._v_e_gtcp = init_vals.copy() # [kWh_el] 
         self._v_e_wbsg = init_vals.copy() # [kWh_el] 
         self._v_h = init_vals.copy() # [kWh_h] output - heat
@@ -164,8 +170,14 @@ class SteamTurbine(TechCore):
         if len(v_e_updated) != len(self._v_e):
             raise ValueError("v_e_updated must have the same length as v_e!")            
         self._v_e = np.array(v_e_updated)
+        self._v_e_cons = self._v_e.copy() # until the export is assigned
         self.__compute_u_steam()
         # self.__compute_v_h()
+
+    def update_v_e_cons(self, v_e_cons_updated):
+        if len(v_e_cons_updated) != len(self._v_e):
+            raise ValueError("v_e_cons_updated must have the same length as v_e!")
+        self._v_e_cons = np.array(v_e_cons_updated)
 
     def update_v_h(self, v_h_updated):
         if len(v_h_updated) != len(self._v_h):
@@ -205,6 +217,15 @@ class SteamTurbine(TechCore):
         
         self._v_h_wbsg_con = self._v_h_wbsg * np.nan_to_num(self._v_h_con / self._v_h)
         self._v_h_wbsg_waste = self._v_h_wbsg * np.nan_to_num(self._v_h_waste / self._v_h)
+
+    def __get_share_cons(self):
+        """
+        Share of the generated electricity that is used locally. As for the
+        heat, it is the same for both steam sources (gas turbine and wood
+        boiler).
+        """
+        v_e = self.get_v_e()
+        return np.divide(self.get_v_e_cons(), v_e, out=np.zeros(len(v_e)), where=v_e > 0)
 
     # def __compute_v_h(self):
     #     self._v_h = self._v_e*self._htp_ratio
@@ -327,13 +348,23 @@ class SteamTurbine(TechCore):
         self.len_test(self._v_e)
         return self._v_e
     
+    def get_v_e_cons(self):
+        self.len_test(self._v_e_cons)
+        return self._v_e_cons
+    
     def get_v_e_gtcp(self):
         self.len_test(self._v_e_gtcp)
         return self._v_e_gtcp
     
+    def get_v_e_gtcp_cons(self):
+        return self.get_v_e_gtcp()*self.__get_share_cons()
+    
     def get_v_e_wbsg(self):
         self.len_test(self._v_e_wbsg)
         return self._v_e_wbsg
+    
+    def get_v_e_wbsg_cons(self):
+        return self.get_v_e_wbsg()*self.__get_share_cons()
     
     def get_v_h(self):
         self.len_test(self._v_h)

@@ -45,7 +45,7 @@
 \begin{document}
 
 {\LARGE\bfseries Electricity export in DEM}\\[3pt]
-{\small District Energy Model (DEM), 28 December 2026}
+{\small District Energy Model (DEM), 31 December 2026}
 
 This document explains when DEM exports electricity, how the export is paid, and
 what the export columns in the results mean. It covers electricity only. It
@@ -160,11 +160,14 @@ split with the setting \code{electricity_export_allocation}:
   \item \code{merit_order} (default): the last generator in the list is exported
   first, then the one before it. Default list: PV rooftop, PV alpine, wind,
   biomass, hydro. So hydro is exported first and rooftop PV last.
-  \item \code{pro_rata}: all generators export the same share of their generation.
+  \item \code{pro_rata}: all generators export the same share of what they can
+  still deliver, i.e.\ their generation minus direct export and minus export through
+  their own exit. Without these two, this is the same share of their generation.
   \end{itemize}
 Gas turbines, the steam turbine and waste incineration take part in this split.
 With \code{merit_order}, they are exported before all others, unless they are added
-to the list.
+to the list. The export of biomass is always split pro rata between the two biomass
+CHP types.
 \item \textbf{Batteries} cover local use first. They only count as exporting if the
 export is larger than the available generation of all generators.
 \end{enumerate}
@@ -188,7 +191,8 @@ ending \code{_yr}. \tc{<gen>} stands for \code{pvrooftop}, \code{pvalpine},
 \midrule
 \multicolumn{2}{@{}l}{\textit{Per generator}} \\
 \tc{v_e_<gen>} & Generation \\
-\tc{v_e_<gen>_cons} & Local use: generation minus total export \\
+\tc{v_e_<gen>_cons} & Local use: generation minus total export. Includes
+electricity that charges storages (see Section~\ref{sec:notes}). \\
 \tc{v_e_<gen>_exp} & \textbf{Total export of the generator}, both routes \\
 \tc{v_e_<gen>_exp_direct} & Part of it that uses the direct route. In
 simulations equal to \tc{v_e_<gen>_exp}. \\
@@ -204,6 +208,11 @@ own tariff, e.g.\ \code{f_e_wind_power} or \code{f_e_solar_pvrooftop_small}. Onl
 with \code{tech_tariffs}. \\
 \code{f_e_other} & Part of \code{f_e} that is not in any \tc{v_e_<gen>_exp}:
 batteries, gas turbines, steam turbine, waste incineration \\
+\code{v_e_chpgt_cons}, \code{v_e_gtcp_cons}, \code{v_e_st_cons}, \code{v_e_wte_cons} &
+Local use of the gas turbines (small CHP, central), the steam turbine and waste
+incineration. Generation minus local use is their part of \code{f_e_other}. For the steam
+turbine also by steam source: \code{v_e_st_gtcp_cons} (central gas turbine) and
+\code{v_e_st_wbsg_cons} (wood boiler). \\
 \code{f_co2} & CO\textsubscript{2} credit of \code{f_e} [kg] \\
 \bottomrule
 \end{tabularx}
@@ -220,7 +229,6 @@ In every hour:
 \code{grid_export} as negative \code{energy_costs}, and the export subsidy under
 the generator as \code{energy_revenue}.
 
-\newpage
 \section{Example}
 
 One hour of an optimisation without direct export, values in kWh. The local use
@@ -273,6 +281,10 @@ to the generators (reporting) \\
 
 The first four are only used in optimisations.
 
+\textbf{Merit order list.} Keep all five technologies of the default list in the list and only
+change their order. A technology that is switched off and not listed is not reported as an
+error, but in simulations its existing plants still generate and are then exported first.
+
 \section{Notes for using the results}
 \label{sec:notes}
 
@@ -282,9 +294,18 @@ the grid would be counted twice.
 \item \textbf{Local use per generator depends on the rule} in
 Section~\ref{sec:split}. State the method if you report it, e.g.\ as PV
 self-consumption.
+\item \textbf{Batteries.} The rule does not follow electricity through a battery. PV
+electricity that is stored at noon and exported in the evening counts as local use of
+PV at noon and as \code{f_e_other} in the evening. For the self-consumption of a
+municipality with batteries, subtract the total export from the total generation.
+\item \textbf{Annual bar chart} (\code{heat_electricity_yr}): shows the local use of all
+local generators, the used national generation (one bar per national generator) and the grid
+import, as shares of their sum. Export is not included.
 \item \textbf{Older files} (without \code{f_e_other}): in optimisations,
 \tc{v_e_<gen>_exp} is only the direct export, and \tc{v_e_<gen>_cons} still
-includes the electricity exported through the grid.
+includes the electricity exported through the grid. Plots of older files show this
+export as `Other exported electricity'; the annual bar chart includes it in the local
+use. DEM prints a warning in both cases.
 \end{itemize}
 
 Further details: \code{electricity_export_allocation.md} (rule and settings),

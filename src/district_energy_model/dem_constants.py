@@ -131,7 +131,7 @@ EXPORT_GENERATORS = (
     'hydro_power',
     )
 
-# Generators without these columns (they only generate in optimisations);
+# Generators without export column (they only generate in optimisations);
 # their export is reported in f_e_other:
 EXPORT_GENERATORS_OTHER = (
     'chp_gt',

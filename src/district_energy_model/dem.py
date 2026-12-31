@@ -2364,6 +2364,16 @@ class DistrictEnergyModel:
             dir_path=str(load_dir),
             filename=filename
             )
+        if any(dem_output.is_older_export_result(result['df_scen'])
+               for result in self.pareto_results):
+            warnings.warn(
+                "The Pareto results were created with an older version of DEM: "
+                "the local use per generator (v_e_*_cons) includes the "
+                "electricity exported through the grid. The electricity bars in "
+                "opt<N>_heat_electricity_yr therefore contain exported "
+                "electricity. Create the Pareto front again to get the local use "
+                "and export per generator."
+                )
         self.pareto_results_loaded = True
         
     def save_results(self):

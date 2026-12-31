@@ -49,6 +49,7 @@ class GasTurbineCP(TechCore):
         self._u_gas = [] # [kWh] input - gas
         self._u_gas_kg = [] # [kg] input - gas
         self._v_e = [] # [kWh_el] output - electricity
+        self._v_e_cons = [] # [kWh_el] part of v_e used locally; the rest is in f_e_other
         self._v_steam = [] # [kWh] output - steam
         self._v_steam_con = [] # [kWh] steam consumed
         self._v_steam_surp = [] # [kWh]
@@ -91,6 +92,7 @@ class GasTurbineCP(TechCore):
         df['u_gas_gtcp'] = self.get_u_gas()
         df['u_gas_gtcp_kg'] = self.get_u_gas_kg()
         df['v_e_gtcp'] = self.get_v_e()
+        df['v_e_gtcp_cons'] = self.get_v_e_cons()
         df['v_steam_gtcp'] = self.get_v_steam()
         df['v_steam_gtcp_con'] = self.get_v_steam_con()
         df['v_steam_gtcp_surp'] = self.get_v_steam_surp()
@@ -117,6 +119,7 @@ class GasTurbineCP(TechCore):
         self._u_gas = self._u_gas[:n_hours]
         self._u_gas_kg = self._u_gas_kg[:n_hours]
         self._v_e = self._v_e[:n_hours]
+        self._v_e_cons = self._v_e_cons[:n_hours]
         self._v_steam = self._v_steam[:n_hours]
         self._v_steam_con = self._v_steam_con[:n_hours]
         self._v_steam_surp = self._v_steam_surp[:n_hours]
@@ -129,6 +132,7 @@ class GasTurbineCP(TechCore):
         self._u_gas = init_vals.copy() # [kWh] input - gas
         self._u_gas_kg = init_vals.copy() # [kg] input - gas
         self._v_e = init_vals.copy() # [kWh_el] output - electricity
+        self._v_e_cons = init_vals.copy() # [kWh_el] part of v_e used locally
         self._v_steam = init_vals.copy() # [kWh_th] output - high temperature steam total
         self._v_steam_con = init_vals.copy() # [kWh_th] output - high temperature steam consumed
         self._v_steam_surp = init_vals.copy() # [kWh_th] output - high temperature steam surplus
@@ -137,9 +141,15 @@ class GasTurbineCP(TechCore):
         if len(v_e_updated) != len(self._v_e):
             raise ValueError("v_e_updated must have the same length as v_e!")            
         self._v_e = np.array(v_e_updated)
+        self._v_e_cons = self._v_e.copy() # until the export is assigned
         self.__compute_u_gas()
         # self.__compute_v_steam()
         
+    def update_v_e_cons(self, v_e_cons_updated):
+        if len(v_e_cons_updated) != len(self._v_e):
+            raise ValueError("v_e_cons_updated must have the same length as v_e!")
+        self._v_e_cons = np.array(v_e_cons_updated)
+
     def update_v_steam(self, v_steam_updated):
          if len(v_steam_updated) != len(self._v_steam):
              raise ValueError("v_steam_updated must have the same length as v_steam!")            
@@ -266,6 +276,10 @@ class GasTurbineCP(TechCore):
     def get_v_e(self):
         self.len_test(self._v_e)
         return self._v_e
+    
+    def get_v_e_cons(self):
+        self.len_test(self._v_e_cons)
+        return self._v_e_cons
     
     def get_v_steam(self):
         self.len_test(self._v_steam)

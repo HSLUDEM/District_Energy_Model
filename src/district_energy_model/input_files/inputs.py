@@ -957,7 +957,7 @@ scen_techs = {
         # (v_e_*_cons) and export (v_e_*_exp) in the results, in simulations and
         # optimisations. Does not change the total export, import or the
         # optimisation. See doc/electricity_export_allocation.md.
-        'method':'merit_order', # 'merit_order' or 'pro_rata' (in proportion to the generation)
+        'method':'merit_order', # 'merit_order' or 'pro_rata' (in proportion to the generation not yet exported)
         # Only for 'merit_order': the first is used locally first, the last is
         # exported first. Deployed generators must be listed. chp_gt,
         # gas_turbine_cp, steam_turbine and waste_to_energy can be added; if

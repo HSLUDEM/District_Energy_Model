@@ -11,6 +11,8 @@ Created on Tue Sep 12 10:17:25 2023
 
 """
 
+import warnings
+
 import pandas as pd
 import numpy as np
 import yaml
@@ -19,6 +21,7 @@ from plotly.subplots import make_subplots
 from plotly.offline import plot as plotly_plot
 
 import dem_helper
+from district_energy_model import dem_constants as C
 
 
 # ---------------------------------------------------------------------------
@@ -935,6 +938,35 @@ electricity_balance_colors_mpl = [
     col_mpl_grid_export        
     ]
 
+def is_older_export_result(df_scen):
+    """
+    Return True if df_scen was created before the export through the grid (f_e)
+    was assigned to the generators (no column f_e_other) and contains such
+    export. Its local use per generator (v_e_*_cons) then includes the
+    electricity exported through the grid, and v_e_*_exp does not contain it.
+    """
+    return (
+        'f_e_other' not in df_scen.columns
+        and 'f_e' in df_scen.columns
+        and bool(df_scen['f_e'].max() > C.DIFF_ACC) # not only solver tolerances
+        )
+
+def add_f_e_other_to_older_result(df_plot):
+    """
+    Add f_e_other to a result of an older version (see is_older_export_result),
+    so that the plots contain its total export: none of f_e is in v_e_*_exp of
+    the generators. Changes df_plot (a copy of the results).
+    """
+    if is_older_export_result(df_plot):
+        warnings.warn(
+            "The results were created with an older version of DEM: the local "
+            "use per generator includes the electricity exported through the "
+            "grid. The plot shows this export as 'Other exported electricity', "
+            "not per generator."
+            )
+        df_plot['f_e_other'] = df_plot['f_e']
+    return df_plot
+
 def get_electricity_balance_series(df_plot):
     """
     Return the series (columns, legend labels, colors) of the electricity
@@ -1320,7 +1352,7 @@ def plot_electricity_balance_hourly(df_scen,
     n/a
     """
     
-    df_plot = df_scen.copy()
+    df_plot = add_f_e_other_to_older_result(df_scen.copy())
     
     for x in keys_add_negative_if_available:
         if x in df_plot.columns:
@@ -1814,7 +1846,7 @@ def plot_electricity_balance_daily(
     n/a
     """
     
-    df_plot = df_scen.copy()
+    df_plot = add_f_e_other_to_older_result(df_scen.copy())
 
     for x in keys_add_negative_if_available:
         if x in df_plot.columns:
@@ -2012,7 +2044,7 @@ def plot_electricity_balance_weekly(df_scen,
     n/a
     """
     
-    df_plot = df_scen.copy()
+    df_plot = add_f_e_other_to_older_result(df_scen.copy())
 
     for x in keys_add_negative_if_available:
         if x in df_plot.columns:
@@ -5269,7 +5301,7 @@ def plot_sankey_total(df_scen,
 
 
 
-    df_plot = df_scen.copy().sum(axis = 0)
+    df_plot = add_f_e_other_to_older_result(df_scen.copy()).sum(axis = 0)
     
     #Generate list of distinct TES sites
     distinct_tes_sites = []
@@ -6185,19 +6217,21 @@ def plot_annual_heat_and_electricity(
         ):
     # Add separate bars for BES and TES
     
-    # Your data stored in a Python dictionary
-    annual_vals = dict_yr
-    
-    if 'v_e_gtcp_yr' in dict_yr and 'v_e_st_gtcp_yr' in dict_yr:
-        dict_yr['v_e_gtcp_total_yr'] = dict_yr['v_e_gtcp_yr'] + dict_yr['v_e_st_gtcp_yr']
-    elif 'v_e_gtcp_yr' in dict_yr:
-        dict_yr['v_e_gtcp_total_yr'] = dict_yr['v_e_gtcp_yr']
-    elif 'v_e_st_gtcp_yr' in dict_yr:
-        dict_yr['v_e_gtcp_total_yr'] = dict_yr['v_e_st_gtcp_yr']
-    
     # Solar PV consumed locally (rooftop and alpine; v_e_pv is no longer used):
     dict_yr['v_e_pv_cons_total_yr'] = sum(
         dict_yr.get(k, 0) for k in ['v_e_pv_cons_yr', 'v_e_pvrooftop_cons_yr', 'v_e_pvalpine_cons_yr'])
+    
+    # Your data stored in a Python dictionary (copy, as values are added that are
+    # only used in this plot):
+    annual_vals = dict(dict_yr)
+    
+    # Local use of gas turbines, steam turbine and waste-to-energy. Results of
+    # older versions only contain their generation:
+    for key in ['v_e_chpgt', 'v_e_gtcp', 'v_e_st_gtcp', 'v_e_st_wbsg', 'v_e_wte']:
+        annual_vals.setdefault(f'{key}_cons_yr', dict_yr.get(f'{key}_yr', 0))
+    annual_vals['v_e_gtcp_total_cons_yr'] = (
+        annual_vals['v_e_gtcp_cons_yr'] + annual_vals['v_e_st_gtcp_cons_yr'])
+    
     heat_keys = [
         'v_h_hp_yr',
         'v_h_eh_yr',
@@ -6223,12 +6257,10 @@ def plot_annual_heat_and_electricity(
         'v_e_wp_cons_yr',
         'v_e_bm_cons_yr',
         'v_e_hydro_cons_yr',
-        'v_e_chpgt_yr',
-        # 'v_e_gtcp_yr',
-        # 'v_e_st_yr',
-        'v_e_gtcp_total_yr',
-        'v_e_st_wbsg_yr',
-        'v_e_wte_yr',
+        'v_e_chpgt_cons_yr',
+        'v_e_gtcp_total_cons_yr',
+        'v_e_st_wbsg_cons_yr',
+        'v_e_wte_cons_yr',
         'm_e_yr',
         'd_e_unmet_yr',
         ]
@@ -6284,15 +6316,6 @@ def plot_annual_heat_and_electricity(
         'Unmet demand',
         ]
     
-    duplicate_names = [
-        'Gas turbine CHP (small)',
-        'Gas turbine CC',
-        # 'Steam turbine',
-        'Wood CHP',
-        'WtE CHP',
-        'Unmet demand',
-        ]
-    
     heat_colors = [
         col_heat_pump,
         col_electric_heater,
@@ -6326,6 +6349,20 @@ def plot_annual_heat_and_electricity(
         col_cross_border_import,
         col_demand_unmet,
         ]
+    
+    # National generators (used generation) before the grid supply, as in
+    # get_electricity_balance_series:
+    gens = [
+        k[len('v_e_nat_pot_'):-len('_yr')] for k in dict_yr
+        if k.startswith('v_e_nat_pot_') and k != 'v_e_nat_pot_yr'
+        ]
+    i = electricity_keys.index('m_e_yr')
+    electricity_keys[i:i] = [f'v_e_nat_{g}_yr' for g in gens]
+    electricity_names[i:i] = [f'National {g}' for g in gens]
+    electricity_colors[i:i] = [
+        col_national_generation[k % len(col_national_generation)] for k in range(len(gens))
+        ]
+    
     # Calculate the total sum of heat and electricity values
     total_heat = sum(annual_vals.get(key,0) for key in heat_keys)
     total_electricity = sum(annual_vals.get(key,0) for key in electricity_keys)
@@ -6333,6 +6370,14 @@ def plot_annual_heat_and_electricity(
     # Calculate percentages for heat and electricity
     heat_percentages = [annual_vals.get(key,0) / total_heat * 100 for key in heat_keys]
     electricity_percentages = [annual_vals.get(key,0) / total_electricity * 100 for key in electricity_keys]
+    
+    # Names that get their legend entry from the electricity bar (value above
+    # 0.1%, see below):
+    duplicate_names = [
+        name for name, value in zip(electricity_names, electricity_percentages)
+        if value > 0.1
+        ]
+    
     if 'v_h_tes_yr' in dict_yr:
         tes_percentage = dict_yr['v_h_tes_yr']/dict_yr['d_h_yr']*100
     else:

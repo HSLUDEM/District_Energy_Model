@@ -41,6 +41,7 @@ class CHPGasTurbine(TechCore):
         self._u_gas = [] # [kWh] CHP input - gas
         self._u_gas_kg = [] # [kg] CHP input - gas
         self._v_e = [] # [kWh_el] CHP output - electricity
+        self._v_e_cons = [] # [kWh_el] part of v_e used locally; the rest is in f_e_other
         self._v_h = [] # [kWh_h] CHP output - heat
         
     def update_tech_properties(self, tech_dict):
@@ -83,6 +84,7 @@ class CHPGasTurbine(TechCore):
         df['u_gas_chpgt'] = self.get_u_gas()
         df['u_gas_chpgt_kg'] = self.get_u_gas_kg()
         df['v_e_chpgt'] = self.get_v_e()
+        df['v_e_chpgt_cons'] = self.get_v_e_cons()
         df['v_h_chpgt'] = self.get_v_h()
         df['v_h_chpgt_waste'] = self.get_v_h_waste()
         df['v_h_chpgt_con'] = self.get_v_h_con()
@@ -109,6 +111,7 @@ class CHPGasTurbine(TechCore):
         self._u_gas = self._u_gas[:n_hours]
         self._u_gas_kg = self._u_gas_kg[:n_hours]
         self._v_e = self._v_e[:n_hours]
+        self._v_e_cons = self._v_e_cons[:n_hours]
         self._v_h = self._v_h[:n_hours]
         self._v_h_con = self._v_h_con[:n_hours]
         self._v_h_waste = self._v_h_waste[:n_hours]
@@ -121,6 +124,7 @@ class CHPGasTurbine(TechCore):
         self._u_gas = init_vals.copy() # [kWh] CHP input - gas
         self._u_gas_kg = init_vals.copy() # [kg] CHP input - gas
         self._v_e = init_vals.copy() # [kWh_el] CHP output - electricity
+        self._v_e_cons = init_vals.copy() # [kWh_el] part of v_e used locally
         self._v_h = init_vals.copy() # [kWh_h] CHP output - heat
         self._v_h_con = init_vals.copy()
         self._v_h_waste = init_vals.copy()
@@ -129,8 +133,14 @@ class CHPGasTurbine(TechCore):
         if len(v_e_updated) != len(self._v_e):
             raise ValueError("v_e_updated must have the same length as v_e!")            
         self._v_e = np.array(v_e_updated)
+        self._v_e_cons = self._v_e.copy() # until the export is assigned
         self.__compute_u_gas()
         # self.__compute_v_h()
+
+    def update_v_e_cons(self, v_e_cons_updated):
+        if len(v_e_cons_updated) != len(self._v_e):
+            raise ValueError("v_e_cons_updated must have the same length as v_e!")
+        self._v_e_cons = np.array(v_e_cons_updated)
 
     # def __compute_v_h(self):
     #     self._v_h = self._v_e*self._htp_ratio
@@ -280,6 +290,10 @@ class CHPGasTurbine(TechCore):
     def get_v_e(self):
         self.len_test(self._v_e)
         return self._v_e
+    
+    def get_v_e_cons(self):
+        self.len_test(self._v_e_cons)
+        return self._v_e_cons
     
     def get_v_h(self):
         self.len_test(self._v_h)

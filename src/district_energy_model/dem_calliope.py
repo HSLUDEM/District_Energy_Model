@@ -4123,8 +4123,9 @@ class CalliopeOptimiser:
         """
         Assign the electricity exported through the grid (f_e) to the
         generators, and update their export and local use (v_e_*_exp,
-        v_e_*_cons). To be called after the generation, the direct export
-        (carrier_export) and the grid export of all technologies are updated.
+        v_e_*_cons; only v_e_*_cons for C.EXPORT_GENERATORS_OTHER). To be
+        called after the generation, the direct export (carrier_export) and the
+        grid export of all technologies are updated.
 
         1. The export through the exit of a technology with own feed-in
            tariff (grid_export -> tech_tariffs) belongs to this technology.
@@ -4270,6 +4271,15 @@ class CalliopeOptimiser:
             zeros = np.zeros(len(f_e))
             tech.update_v_e_cons(sum(cons, zeros))
             tech.update_v_e_exp(sum(exp, zeros), sum(direct, zeros))
+
+        # Local use of the generators whose export stays in f_e_other (one unit
+        # each):
+        for generator in C.EXPORT_GENERATORS_OTHER:
+            if generator in v_e:
+                (unit,) = dict_units[generator]
+                getattr(self, f'tech_{generator}').update_v_e_cons(
+                    v_e[generator][unit[1]] - share[unit]
+                    )
 
         self.tech_grid_export.update_f_e_other(f_e_other)
 
