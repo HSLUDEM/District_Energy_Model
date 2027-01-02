@@ -61,11 +61,12 @@
 \newcommand{\xlow}{x_i^{\min}}
 \newcommand{\xhigh}{x_i^{\max}}
 \newcommand{\xref}{x_i^{\mathrm{ref}}}
+\newcommand{\doi}[1]{\href{https://doi.org/#1}{doi:\,\nolinkurl{#1}}}
 
 \title{Sensitivity analysis with the District Energy Model (DEM)\\[4pt]
 \large Method and implementation}
 \author{}
-\date{31 December 2026}
+\date{31 December 2026\\[2pt]\small Origin of the methods added on 2 January 2027}
 
 \begin{document}
 \maketitle
@@ -79,8 +80,8 @@
 
 \section{Purpose and scope}
 
-The results of an energy system optimisation depend on input data that are
-uncertain, such as energy prices, investment costs or the interest rate. The
+The results of an energy system optimisation with the District Energy Model
+(DEM)~\cite{schilt2026} depend on input data that are uncertain, such as energy prices, investment costs or the interest rate. The
 sensitivity analysis quantifies how strongly selected model outputs respond to
 these inputs. It answers two questions:
 
@@ -99,6 +100,107 @@ only at single points. It can therefore be applied to any municipality, year and
 technology configuration of the model, provided that the model is run as a
 single cost optimisation. Every evaluation is a complete optimisation of all
 8760~hours of a year.
+
+\section{Origin of the methods}\label{sec:origin}
+
+\subsection{Overview}
+
+The analysis combines published methods with elements defined for this study.
+Table~\ref{tab:origin} names the origin of every element and distinguishes:
+
+\begin{itemize}
+\item \textbf{Adopted:} applied as described in the reference.
+\item \textbf{Adapted:} based on the reference, but changed. The table names the
+change; the section given explains it.
+\item \textbf{Own:} defined for this study, without a reference for the method.
+\end{itemize}
+
+\begin{table}[!tbp]
+\centering\footnotesize
+\caption{Origin of the methods.}\label{tab:origin}
+\renewcommand{\arraystretch}{1.12}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{37mm}>{\raggedright\arraybackslash}p{36mm}lL@{}}
+\toprule
+Element & Reference & Use & Difference from the reference\\
+\midrule
+\multicolumn{4}{@{}l}{\emph{Overall procedure}}\\
+Screening followed by a detailed analysis & Pianosi et al.~\cite{pianosi2016}, Moret et
+al.~\cite{moret2017} & Adapted & second stage: parameter sweeps instead of a
+variance-based analysis; no parameter is excluded after the screening
+(Section~\ref{sec:literature})\\
+Inputs combined in one parameter & -- & Own & not the group screening of Campolongo et
+al.~\cite{campolongo2007} (Section~\ref{sec:definition})\\
+Parameters, ranges, outputs & -- & Own & --\\
+\addlinespace
+\multicolumn{4}{@{}l}{\emph{Morris screening (Section~\ref{sec:morris})}}\\
+Random trajectories, levels, step size & Morris~\cite{morris1991} & Adopted & --\\
+Elementary effects, \(\mu\), \(\sigma\) & Morris~\cite{morris1991} & Adopted & --\\
+Index \(\mu^{*}\), comparison with \(\mu\) & Campolongo et al.~\cite{campolongo2007} &
+Adopted & --\\
+Distance of two trajectories & Campolongo et al.~\cite{campolongo2007} & Adopted & --\\
+Selection of the trajectories & Campolongo et al.~\cite{campolongo2007}, Ruano et
+al.~\cite{ruano2012} & Adapted & single stepwise search; plain sum of the distances instead of the
+root of the sum of their squares; 100 instead of 500--1000 candidates (Section~\ref{sec:selection})\\
+Ratio of \(\sigma\) to \(\mu^{*}\) & Garcia Sanchez et al.~\cite{garcia2014} & Adapted & only
+the line \(\sigma=\mu^{*}\) is used, as a visual reference; no classification of the parameters\\
+Confidence interval of \(\mu^{*}\) & Efron and Tibshirani~\cite{efron1993}, Pianosi et
+al.~\cite{pianosi2016} & Adopted & --\\
+\(\mu^{*}\) relative to the largest \(\mu^{*}\) of an output & -- & Own & --\\
+\addlinespace
+\multicolumn{4}{@{}l}{\emph{Parameter sweeps (Section~\ref{sec:sweeps})}}\\
+Sweep of every parameter & Borgonovo and Plischke~\cite{borgonovo2016} (one-way sensitivity
+functions) & Adopted & --\\
+Two-dimensional grid & Borgonovo and Plischke~\cite{borgonovo2016} (\(n\)-way sensitivity
+plots) & Adopted & two parameters (\(n=2\))\\
+Fine sweep, conditional sweep & -- & Own & finer resolution of a one-way sweep; two sections of a
+two-way sweep\\
+Tornado chart & Eschenbach~\cite{eschenbach1992}, Borgonovo and
+Plischke~\cite{borgonovo2016} & Adapted & a bar covers the range of the output over all points
+of the sweep, not only the outputs at the two ends of the parameter range\\
+\addlinespace
+\multicolumn{4}{@{}l}{\emph{Verification of the results (Section~\ref{sec:theory})}}\\
+Concavity and slope of the optimal value & Boyd and Vandenberghe~\cite{boyd2004}, Milgrom and
+Segal~\cite{milgrom2002} & Adopted & general results of optimisation theory, used here to check
+the model runs\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Relation to other sensitivity analyses of energy system models}\label{sec:literature}
+
+For models with many inputs, Pianosi et al.~\cite{pianosi2016} describe the option of applying methods
+sequentially: an inexpensive screening, e.g.\ with elementary effects, is followed by a more expensive
+method for a reduced number of inputs. Morris~\cite{morris1991} already regards the screening as
+a preliminary experiment, to be followed by a detailed one for the inputs with complicated
+effects. The screening with the method of Morris, in some cases followed by a second stage, has already been
+applied to energy system optimisation models:
+
+\begin{itemize}
+\item Moret et al.~\cite{moret2017} characterise the uncertainty ranges of the inputs of a national
+energy planning model and apply a sensitivity analysis in two stages: a screening of all uncertain
+parameters with elementary effects, followed by variance-based indices for the most influential ones.
+\item Mavromatidis et al.~\cite{mavromatidis2018} combine a Morris screening of 27 parameters with
+variance-based Sobol' indices of the ten most influential ones for the optimal design of a distributed
+energy system in a Swiss urban neighbourhood. In their case, both methods lead to the same ranking.
+\item Chuat et al.~\cite{chuat2024} determine the influential parameters of a mixed-integer linear
+model of a Swiss district with the method of Morris. For the three selected parameters, they calculate
+Sobol' indices and use the same samples to identify typical configurations by clustering.
+\item Usher et al.~\cite{usher2023} demonstrate the method of Morris for energy system optimisation
+models, with 10 trajectories selected from 100 candidates and bootstrapped confidence intervals.
+\end{itemize}
+
+The first stage of the present study follows this literature. \textbf{The second stage differs:} it
+does not decompose the variance of the outputs, but shows how the outputs respond to individual
+parameters and pairs of parameters, including the thresholds at which technologies enter or leave
+the solution. The screening determines which parameters are examined in more detail, but the first
+block of the sweeps still contains all parameters. A variance-based analysis typically requires
+\(n\,(k+2)\) runs with \(n=500\) to 1000~\cite{mavromatidis2018,chuat2024}, i.e.\ 7000 to 14\,000 full-year
+optimisations per municipality for \(k=12\) parameters, compared with 196 runs for the screening. If only
+the influential parameters are included, the number is smaller, but still amounts to 12\,000 runs for ten
+parameters in Mavromatidis et al.\ and 2560 runs for three parameters in Chuat et al.
+The drawback of the
+parameter sweeps is that the contributions of parameters and interactions to the overall uncertainty are
+not quantified (Section~\ref{sec:limits}).
 
 \section{The model as a function of the parameters}\label{sec:function}
 
@@ -131,7 +233,7 @@ influences the decisions, but is not a payment included in the cost.
 
 \section{Parameters}
 
-\subsection{Definition}
+\subsection{Definition}\label{sec:definition}
 
 Each parameter \(x_i\) has a range \([\xlow,\xhigh]\) and a reference value
 \(\xref\), which corresponds to the unchanged model input. A parameter can
@@ -153,6 +255,12 @@ u_i=\frac{x_i-\xlow}{\xhigh-\xlow}\in[0,1].
 Combining inputs in one parameter implies that they are fully correlated. This is
 appropriate where they have a common cause, and reduces the number of runs. The
 effect of the individual inputs can then no longer be distinguished.
+
+This differs from the group screening of Campolongo et al.~\cite{campolongo2007}. There, the inputs
+of a group are also moved in the same step, but each input keeps its own level and may move in the
+opposite direction to the others. Only the absolute effect of the group is then meaningful. Here, all
+inputs of a parameter follow the same value \(x_i\), so that the parameter is treated like a single
+input and the direction of the effect (\(\mu\)) and its variation (\(\sigma\)) remain available.
 
 \subsection{Parameters of the DEM/OREES study}\label{sec:orees-parameters}
 
@@ -205,8 +313,9 @@ but not the relative price of the two sources.
 
 \subsection{Trajectories}
 
-The screening is based on one-at-a-time changes that are repeated at different
-points of the parameter space~\cite{morris1991}. Every normalised parameter
+The trajectories are constructed as proposed by Morris~\cite{morris1991}, without
+changes. The method is based on one-at-a-time changes that are repeated at
+different points of the parameter space. Every normalised parameter
 \(u_i\) is restricted to \(p\) equidistant levels
 \(\{0,\tfrac{1}{p-1},\dots,1\}\), where \(p\) is even. A trajectory starts from a
 randomly selected grid point and consists of \(k\) steps. In every step, exactly
@@ -217,28 +326,86 @@ one parameter, in random order, is increased or decreased by
 \end{equation}
 so that all levels are used with equal probability. A trajectory thus consists of
 \(k+1\) model runs and yields one elementary effect for each parameter. With
-\(p=4\), a step covers two thirds of the range (\(\Delta=2/3\)).
+\(p=4\), a step covers two thirds of the range (\(\Delta=2/3\)); these values are also used in
+the example of Morris. The same trajectories are applied to all municipalities.
 
-\subsection{Selection of the trajectories}
+\subsection{Selection of the trajectories}\label{sec:selection}
 
-In order to cover the parameter space evenly with a small number of trajectories,
-\(N\) trajectories are selected from \(M\gg N\) random candidates such that they
-are far apart~\cite{campolongo2007}. The distance of two trajectories \(m\) and
-\(l\) is the sum of the Euclidean distances of all pairs of their points,
+Morris draws the trajectories independently of each other. Campolongo et
+al.~\cite{campolongo2007} improve the coverage of the parameter space without additional model runs
+by selecting \(N\) trajectories from \(M\gg N\) random candidates such that they are far apart.
+
+\textbf{Adopted} is the distance of two trajectories \(m\) and \(l\), the sum of the Euclidean
+distances of all pairs of their points,
 \begin{equation}
 d_{ml}=\sum_{a=0}^{k}\sum_{b=0}^{k}
 \bigl\lVert\mathbf{u}_m^{(a)}-\mathbf{u}_l^{(b)}\bigr\rVert_2 .
 \end{equation}
-The pair with the largest distance is selected first. Subsequently, the candidate
-with the largest sum of distances to the trajectories already selected is added,
-until \(N\) trajectories are available. This stepwise procedure replaces the
-combinatorial search of the original publication. It has the practical advantage
-that the selection of \(N\) trajectories is contained in the selection of \(N+1\),
-so that a study can be extended without discarding completed runs.
+In the original method, all combinations of \(N\) out of \(M\approx500\) to 1000 candidates are
+compared, and the combination \(S\) with the largest spread
+\begin{equation}
+D=\sqrt{\sum_{m<l;\;m,l\in S}d_{ml}^{\,2}}
+\label{eq:spread}
+\end{equation}
+is selected. \textbf{Adapted} are the following three points:
+
+\begin{enumerate}
+\item \textbf{Stepwise search.} The pair with the largest distance is selected first. Subsequently,
+the candidate with the largest sum of distances to the trajectories already selected is added, until
+\(N\) trajectories are available. An exhaustive search would have to compare
+\(\binom{100}{15}\approx2.5\cdot10^{17}\) combinations. Ruano et al.~\cite{ruano2012} also replace the
+exhaustive by a stepwise search, but repeat it with initial sets of different size and retain the best
+result. According to them, this does not guarantee the largest possible spread, but a result close to
+it (98\,\% in their example). Here, the search is carried out once, starting from the most distant pair. The selection of
+\(N\) trajectories is therefore contained in the selection of \(N+1\), so that a study can be extended
+without discarding completed runs.
+\item \textbf{Criterion.} Both publications describe \(D\) in words as the sum of the distances
+\(d_{ml}\); the formula given by Campolongo et al., Eq.~\eqref{eq:spread}, is the root of the sum of their
+squares. Here, the plain sum of the distances is maximised.
+\item \textbf{Number of candidates.} \(M=100\) candidates are used, as by Usher et
+al.~\cite{usher2023}, instead of 500 to 1000.
+\end{enumerate}
+
+Table~\ref{tab:spread} shows the consequences for the design of the DEM/OREES study. With the squared
+distances, the same trajectories are selected, and the algorithm of Ruano et al.\ increases the spread by only
+0.2\,\%. The modified criterion and the single search thus have practically no influence. A comparison with
+the exhaustive search is not possible for this design because of the number of combinations. In small cases
+(\(N=5\) out of \(M=30\), \(k=4\) and \(k=12\), 60 random sets of candidates each), the search of this study
+attains on average 99.6\,\% of the largest possible spread, and at least 98\,\%. The smaller number of candidates reduces the gain in spread compared with randomly drawn trajectories from
+14--16\,\% to 10\,\%.
+
+\begin{table}[H]
+\centering\small
+\caption{Spread \(D\) of the selected trajectories relative to the mean of random selections, for
+\(k=12\), \(p=4\) and \(N=15\). The algorithm of Ruano et
+al.~\cite{ruano2012} was reproduced from its description, with \(D\) according to
+Eq.~\eqref{eq:spread}.}\label{tab:spread}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Selection & \(M=100\) & \(M=500\) & \(M=1000\)\\
+\midrule
+This study (sum of distances) & 1.099 & 1.139 & 1.156\\
+Same search, criterion \(D\) & 1.099 & 1.143 & 1.154\\
+Ruano et al. & 1.102 & 1.143 & not calculated\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+A large spread does not imply that all levels are used equally often. Campolongo et al.\ and Ruano et al.\
+show for an example (\(k=4\), \(N=20\), one value per trajectory) that the selected trajectories use the
+levels more evenly than randomly drawn ones. This also applies to the starting points of the trajectories of
+the DEM/OREES study: the mean deviation from the uniform frequency of 25\,\% is 7.6~percentage points, compared
+with 9.0 for random selections. It does not apply to the entirety of the runs, in which a level of a single
+parameter occurs with a frequency of 10 to 39\,\%; the mean deviation is 7.2~percentage points, compared with
+6.4 for random selections. The stepwise search is not the cause: in small cases in which all combinations can
+be compared, the exhaustive search leads to practically the same deviations.
 
 \subsection{Elementary effects and sensitivity indices}
 
-For the step of trajectory \(m\) in which parameter \(i\) changes from
+The elementary effects and the indices \(\mu\) and \(\sigma\) are adopted from
+Morris~\cite{morris1991}, the index \(\mu^{*}\) from Campolongo et al.~\cite{campolongo2007}. They
+introduced \(\mu^{*}\) because effects of opposite sign cancel out in \(\mu\), so that an influential
+parameter could be overlooked. For the step of trajectory \(m\) in which parameter \(i\) changes from
 \(\mathbf{u}\) to \(\mathbf{u}\pm\Delta\,\mathbf{e}_i\), the elementary effect on
 output \(y\) is
 \begin{equation}
@@ -261,11 +428,25 @@ comparison of \(\mu\) and \(\mu^{*}\) shows the direction: \(|\mu_i|=\mu_i^{*}\)
 indicates that the effect has the same sign everywhere. A large \(\sigma\)
 relative to \(\mu^{*}\) indicates that the effect depends on the position in the
 parameter space, i.e.\ that it is non-linear or that the parameter interacts with
-others. The two causes cannot be distinguished by the screening.
+others. The two causes cannot be distinguished by the screening. Garcia Sanchez et
+al.~\cite{garcia2014} use the ratio \(\sigma/\mu^{*}\) with the limits 0.1, 0.5 and 1 to classify
+parameters as almost linear, monotonic, almost monotonic, and non-monotonic or interacting. They derive
+the limits 0.1 and 0.5 from the assumption of normally distributed effects. Since the distribution may be far from
+normal, they additionally show for their own results that the effects are mostly monotonic or almost monotonic up to a
+ratio of 1. This classification is not applied here;
+only the line \(\sigma=\mu^{*}\) is shown in the charts as a visual reference.
 
-The precision of \(\mu_i^{*}\) is expressed by a 95\,\% confidence interval obtained
-by bootstrapping: \(N\) effects are drawn with replacement 1000 times, and the 2.5th
-and 97.5th percentiles of the resulting means are reported.
+For the comparison of parameters, \(\mu_i^{*}\) is also given relative to the largest \(\mu^{*}\) of the
+same output and municipality. This normalisation is used for presentation only.
+
+The precision of \(\mu_i^{*}\) is expressed by a 95\,\% confidence interval obtained with the percentile
+method of bootstrapping~\cite[Section~13.3]{efron1993}: \(N\) effects are drawn with replacement 1000 times, and the
+2.5th and 97.5th percentiles of the resulting means are reported. Pianosi et al.~\cite{pianosi2016}
+recommend such an assessment as standard practice, also for the elementary effects method. It takes the
+place of the comparison of \(\mu\) with \(\pm2\) standard errors, \(\sigma/\sqrt{N}\), in the original
+publication of Morris. Both assume that the effects of a parameter are a random sample. Because the
+trajectories are selected and not drawn independently, the intervals are approximate. Efron and Tibshirani
+also describe a corrected interval (BC\(_a\)) with more accurate limits, which is not used here.
 
 \subsection{Number of runs}
 
@@ -273,12 +454,30 @@ The screening of one municipality requires
 \begin{equation}
 n_{\mathrm{Morris}}=N\,(k+1)+1
 \end{equation}
-runs including the reference run. With \(N=15\) and \(k=12\), this amounts to
-196~runs per municipality.
+runs including the reference run. The term \(N\,(k+1)\) follows from the method of Morris; the reference
+run is added in order to relate the results to the unchanged model input. With \(N=15\) and \(k=12\), this
+amounts to 196~runs per municipality.
+
+The number of trajectories, denoted by \(r\) in the literature, is typically between 10 and
+50~\cite{campolongo2007}. \(N=15\) is at the lower end of this range. According to the review of Pianosi et
+al.~\cite{pianosi2016}, the confidence intervals with 10 trajectories can be too wide for a meaningful
+ranking, and in one of the reviewed studies 25 trajectories were sufficient to identify the influential
+parameters, but not for a stable ranking. Parameters with overlapping confidence intervals should therefore
+not be ranked against each other.
 
 \section{Parameter sweeps}\label{sec:sweeps}
 
-The sweeps comprise up to four blocks:
+The screening ranks the parameters, but does not show the shape of the response. For this purpose, the
+parameters are varied one at a time, which corresponds to the one-way sensitivity functions described by
+Borgonovo and Plischke~\cite{borgonovo2016} (block~1). Saltelli and Annoni~\cite{saltelli2010} criticise
+analyses that are based on one-at-a-time changes only, because they leave most of the parameter space
+unexplored and cannot detect interactions; they name the elementary effects method as an alternative for
+screening. Block~1 is therefore used in combination with the screening and complemented by blocks 3 and 4, in
+which two parameters are changed. Block~4 corresponds to the extension of the one-way sensitivity functions to
+\(n\)-way sensitivity plots, which Borgonovo and Plischke also mention, with \(n=2\). Blocks 2 and 3 are
+defined for this study: the fine sweep serves to locate thresholds, and the conditional sweep consists of two
+sections of a two-way sweep and requires fewer runs than the grid. The combination of the blocks and the
+selection of the parameters are also specific to this study. The sweeps comprise up to four blocks:
 
 \begin{enumerate}
 \item \textbf{Sweep of every parameter.} Each parameter takes equidistant values
@@ -293,15 +492,23 @@ of a threshold reveals an interaction of the two parameters.
 parameters are evaluated.
 \end{enumerate}
 
-The parameters of blocks 2 to 4 are selected on the basis of the screening. For
-each output, the sweeps are summarised by the range over each parameter,
+The parameters of blocks 2 to 4 are selected on the basis of the screening: parameters with a large
+\(\mu^{*}\) for the fine sweep, and pairs with indications of an interaction (large \(\sigma\)) for the
+conditional sweeps and the grid. For each output, the sweeps are summarised by the range over each
+parameter,
 \begin{equation}
 R_i=\max_{x_i}\,f(x_i,\mathbf{x}_{\sim i}^{\mathrm{ref}})
 -\min_{x_i}\,f(x_i,\mathbf{x}_{\sim i}^{\mathrm{ref}}),
 \end{equation}
 where \(\mathbf{x}_{\sim i}^{\mathrm{ref}}\) denotes the reference values of all
-other parameters. The ranges are presented as a tornado chart. In contrast to
-\(\mu^{*}\), \(R_i\) is valid only in the vicinity of the reference case.
+other parameters. The ranges are presented as a tornado chart~\cite{eschenbach1992,borgonovo2016}. The
+chart is adapted: in both references, a bar shows only the outputs at the lowest and the highest value of a
+parameter. Here, it extends from the smallest to the largest output over all points of the sweep, since the
+response of an optimisation model can be non-monotonic and the extreme values can lie within the parameter
+range. For a monotonic response, both definitions are identical. Eschenbach points out that non-linear responses
+cause additional problems in a tornado chart, because a bar suggests a proportional relationship. The curves of
+the sweeps are shown in addition. In contrast to \(\mu^{*}\), \(R_i\) is valid only in the vicinity of the
+reference case.
 
 \section{Expected behaviour of the optimum}\label{sec:theory}
 
@@ -313,10 +520,12 @@ feasible set \(Z\). Then
 V(x)=\min_{\mathbf{z}\in Z}\;\alpha(\mathbf{z})+x\,\beta(\mathbf{z})
 \label{eq:concave}
 \end{equation}
-is the lower envelope of linear functions and hence concave in \(x\), also if
-\(Z\) contains integer variables. Where \(V\) is differentiable, its slope is
-\(\beta(\mathbf{z}^*)\); at the optimum, \(\beta\) does not increase with
-\(x\)~\cite{milgrom2002}. This has the following consequences:
+is the lower envelope of linear functions and hence concave in
+\(x\)~\cite[Section~3.2.3]{boyd2004}, also if \(Z\) contains integer variables. Where \(V\) is
+differentiable, its slope is \(\beta(\mathbf{z}^*)\)~\cite[Theorem~1]{milgrom2002}. Because \(V\) is concave, \(\beta\)
+does not increase with \(x\) at the optimum. These general results are not part of the sensitivity analysis
+methods cited above; they are used here in addition, as a check of the model runs. They have the following
+consequences:
 
 \begin{itemize}
 \item If a price or cost increases, the objective value does not decrease, and its
@@ -404,14 +613,17 @@ domestic hot water is unchanged.
 \begin{itemize}
 \item The indices depend on the selected ranges. A parameter with a wide range
 appears more influential than one with a narrow range. Rankings should therefore
-always be interpreted together with the ranges.
-\item All levels within a range are treated as equally probable, and the parameters
-as independent. Correlations, e.g.\ between gas and oil prices, are not
+always be interpreted together with the ranges. Moret et al.~\cite{moret2017} divide the inputs into
+categories, characterise the uncertainty of one representative parameter per category and show that the
+ranking is fundamentally different if the same relative uncertainty (20\,\%) is assumed for all inputs. Such a characterisation is not documented for the ranges in
+Table~\ref{tab:orees}, except for the CO\(_2\) intensity of import.
+\item All levels within a range are treated as equally probable, although the selected trajectories do not
+use them equally often (Section~\ref{sec:selection}), and the parameters as independent. Correlations, e.g.\ between gas and oil prices, are not
 represented unless the inputs are combined in one parameter. The results are not a
 probabilistic uncertainty analysis.
 \item The screening does not decompose the variance of the outputs. It does not
 replace a variance-based analysis (e.g.\ Sobol' indices), which would require a
-substantially larger number of runs.
+substantially larger number of runs (Section~\ref{sec:literature}).
 \item The optimisation is solved to a finite tolerance. With a relative optimality
 gap of \(10^{-4}\), differences of the objective value of this magnitude are not
 meaningful. Different capacities and flows can lead to nearly the same cost; small effects
@@ -663,6 +875,46 @@ runner is killed, the runs detect this and stop themselves.
 \item A study cannot be started twice at the same time (not checked on Windows).
 \end{itemize}
 
+\section{Implementation of the methods}\label{sec:methods-code}
+
+Table~\ref{tab:methods-code} assigns the methods of Table~\ref{tab:origin} to the code. The methods are
+implemented in the package \code{sensitivity} itself; no library for sensitivity analysis is used.
+
+\begin{table}[!tbp]
+\centering\small
+\caption{Implementation of the methods (modules relative to
+\protect\code{src/sensitivity/}).}\label{tab:methods-code}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{33mm}>{\raggedright\arraybackslash}p{44mm}L@{}}
+\toprule
+Method & Function & Implementation\\
+\midrule
+Random trajectories (adopted) & \code{morris_trajectories()} in \code{designs.py} & random base level,
+direction and order of the parameters (\code{seed}); equivalent to the random orientation of the sampling
+matrix by Morris\\
+Selection of the trajectories (adapted) & \code{morris_trajectories()} & distances of all pairs of
+\code{candidates}; stepwise selection with the sum of the distances\\
+Elementary effects (adopted) & \code{elementary_effects()} in \code{analysis_morris.py} & difference of two
+successive runs of a trajectory divided by the signed step\\
+\(\mu\), \(\mu^{*}\), \(\sigma\) (adopted) & \code{morris_indices()} & \(\sigma\) with \(N-1\)
+(\code{ddof=1})\\
+Confidence interval (adopted) & \code{morris_indices()} & \code{BOOTSTRAP_SAMPLES} = 1000, fixed seed\\
+Relative \(\mu^{*}\) (own) & \code{morris_indices()} & \code{mu_star_relative}\\
+Line \(\sigma=\mu^{*}\) (adapted) & \code{municipality_figure()} & dotted line; no limits for a
+classification\\
+Sweeps (adopted and own) & \code{sweep_cases()} in \code{designs.py} & blocks \code{sweep}, \code{fine},
+\code{conditional}, \code{grid}; a combination needed by several blocks is run once\\
+Tornado chart (adapted) & \code{sweep_tables()}, \code{tornado_figure()} in \code{analysis_sweeps.py} &
+\code{range} = \code{max} \(-\) \code{min} over all points; the outputs at both ends are also stored
+(\code{at_lowest_value}, \code{at_highest_value})\\
+Combined inputs (own) & \code{factor()}, \code{value()} in \code{parameters.py} & see
+Section~\ref{sec:param-code}\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The concavity and the slope of the optimal value (Section~\ref{sec:theory}) are not checked automatically;
+they were used in the tests (Section~\ref{sec:tests}).
+
 \section{Analysis}
 
 \begin{table}[H]
@@ -690,8 +942,8 @@ differs from the reference, so that points of different blocks are combined.
 
 \section{Tests}\label{sec:tests}
 
-The following tests were carried out on 31 December 2026. The full-year runs cover
-8760~hours.
+The following tests were carried out on 31 December 2026, the check of the trajectory selection on 2 January 2027.
+The full-year runs cover 8760~hours.
 
 \begin{table}[H]
 \centering\small
@@ -700,10 +952,13 @@ The following tests were carried out on 31 December 2026. The full-year runs cov
 \toprule
 Test & Result\\
 \midrule
-Comparison with the previous sensitivity study (heating technologies 2050, three municipalities;
-existing results evaluated with the new code) & trajectories and sweep combinations identical;
+Comparison with the initial implementation of the method (heating technologies 2050, three
+municipalities; existing results evaluated with the new code) & trajectories and sweep combinations identical;
 \(\mu\), \(\mu^{*}\), \(\sigma\) and confidence intervals equal (relative deviation below
 \(10^{-10}\)); curves (3384 points) and tornado table equal\\\addlinespace
+Selection of the trajectories compared with the published criterion, the algorithm of Ruano et al.\ and, in
+small cases, the exhaustive search (no model runs) & see Section~\ref{sec:selection} and
+Table~\ref{tab:spread}\\\addlinespace
 Assignment of the parameters (41 checks) & every parameter changes exactly the intended inputs;
 the reference configuration equals the DEM input; incorrect settings are detected\\\addlinespace
 Runner with a substitute for DEM (28 checks) & failures, crash, time limit, memory limit,
@@ -784,14 +1039,51 @@ prevented.
 \item Runs were tested on Linux only.
 \end{itemize}
 
-\begin{thebibliography}{9}
-\bibitem{morris1991} M. D. Morris. Factorial sampling plans for preliminary
-computational experiments. \emph{Technometrics}, 33(2):161--174, 1991.
-\bibitem{campolongo2007} F. Campolongo, J. Cariboni, A. Saltelli. An effective
-screening design for sensitivity analysis of large models. \emph{Environmental
-Modelling \& Software}, 22(10):1509--1518, 2007.
-\bibitem{milgrom2002} P. Milgrom, I. Segal. Envelope theorems for arbitrary choice
-sets. \emph{Econometrica}, 70(2):583--601, 2002.
+{\small
+\begin{thebibliography}{99}
+\setlength{\itemsep}{2pt}
+\bibitem{borgonovo2016} E. Borgonovo, E. Plischke. Sensitivity analysis: A review of recent advances.
+\emph{European Journal of Operational Research}, 248(3):869--887, 2016. \doi{10.1016/j.ejor.2015.06.032}
+\bibitem{boyd2004} S. Boyd, L. Vandenberghe. \emph{Convex Optimization}. Cambridge University Press, 2004.
+\doi{10.1017/CBO9780511804441}
+\bibitem{campolongo2007} F. Campolongo, J. Cariboni, A. Saltelli. An effective screening design for
+sensitivity analysis of large models. \emph{Environmental Modelling \& Software}, 22(10):1509--1518, 2007.
+\doi{10.1016/j.envsoft.2006.10.004}
+\bibitem{chuat2024} A. Chuat, C. Terrier, J. Schnidrig, F. Mar\'echal. Identification of typical district
+configurations: A two-step global sensitivity analysis framework. \emph{Energy}, 296:131116, 2024.
+\doi{10.1016/j.energy.2024.131116}
+\bibitem{efron1993} B. Efron, R. J. Tibshirani. \emph{An Introduction to the Bootstrap}. Chapman \& Hall, 1993.
+\doi{10.1201/9780429246593}
+\bibitem{eschenbach1992} T. G. Eschenbach. Spiderplots versus tornado diagrams for sensitivity analysis.
+\emph{Interfaces}, 22(6):40--46, 1992. \doi{10.1287/inte.22.6.40}
+\bibitem{garcia2014} D. Garcia Sanchez, B. Lacarri\`ere, M. Musy, B. Bourges. Application of sensitivity
+analysis in building energy simulations: Combining first- and second-order elementary effects methods.
+\emph{Energy and Buildings}, 68:741--750, 2014. \doi{10.1016/j.enbuild.2012.08.048}
+\bibitem{mavromatidis2018} G. Mavromatidis, K. Orehounig, J. Carmeliet. Uncertainty and global sensitivity
+analysis for the optimal design of distributed energy systems. \emph{Applied Energy}, 214:219--238, 2018.
+\doi{10.1016/j.apenergy.2018.01.062}
+\bibitem{milgrom2002} P. Milgrom, I. Segal. Envelope theorems for arbitrary choice sets. \emph{Econometrica},
+70(2):583--601, 2002. \doi{10.1111/1468-0262.00296}
+\bibitem{moret2017} S. Moret, V. Codina Giron\`es, M. Bierlaire, F. Mar\'echal. Characterization of input
+uncertainties in strategic energy planning models. \emph{Applied Energy}, 202:597--617, 2017.
+\doi{10.1016/j.apenergy.2017.05.106}
+\bibitem{morris1991} M. D. Morris. Factorial sampling plans for preliminary computational experiments.
+\emph{Technometrics}, 33(2):161--174, 1991. \doi{10.1080/00401706.1991.10484804}
+\bibitem{pianosi2016} F. Pianosi, K. Beven, J. Freer, J. W. Hall, J. Rougier, D. B. Stephenson, T. Wagener.
+Sensitivity analysis of environmental models: A systematic review with practical workflow. \emph{Environmental
+Modelling \& Software}, 79:214--232, 2016. \doi{10.1016/j.envsoft.2016.02.008}
+\bibitem{ruano2012} M. V. Ruano, J. Ribes, A. Seco, J. Ferrer. An improved sampling strategy based on trajectory
+design for application of the Morris method to systems with many input factors. \emph{Environmental Modelling \&
+Software}, 37:103--109, 2012. \doi{10.1016/j.envsoft.2012.03.008}
+\bibitem{saltelli2010} A. Saltelli, P. Annoni. How to avoid a perfunctory sensitivity analysis.
+\emph{Environmental Modelling \& Software}, 25(12):1508--1517, 2010. \doi{10.1016/j.envsoft.2010.04.012}
+\bibitem{schilt2026} U. Schilt, P. M. Vecsei, S. Vijayananda, P. Schuetz. District Energy Model (DEM): A Python
+framework for modelling renewable energy integration and flexibility at district scale. \emph{SoftwareX},
+35:102987, 2026. \doi{10.1016/j.softx.2026.102987}
+\bibitem{usher2023} W. Usher, T. Barnes, N. Moksnes, T. Niet. Global sensitivity analysis to enhance the
+transparency and rigour of energy system optimisation modelling. \emph{Open Research Europe}, 3:30, 2023.
+\doi{10.12688/openreseurope.15461.1}
 \end{thebibliography}
+}
 
 \end{document}
